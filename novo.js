@@ -140,7 +140,7 @@ async function nuvem(rota, corpo, metodo = 'POST', deNovo = false) {
   // Senha recusada: a senha foi trocada no PC (trocar-senha.cmd). Busca a ligação de novo no GitHub e tenta uma vez.
   if (r.status === 403 && !deNovo) { ligacao = null; gravarLS('jj-nuvem', null); return nuvem(rota, corpo, metodo, true); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.erro || 'erro ' + r.status);
+  if (!r.ok) throw Object.assign(new Error(j.erro || 'erro ' + r.status), { status: r.status, espereSegundos: j.espereSegundos });
   return j;
 }
 
@@ -2173,6 +2173,7 @@ function renderInicio() {
   pintarAniversarios();
   atualizarJv11();
   renderJv11Inicio();
+  if (window.JJ_FIN) window.JJ_FIN.pintarCartao();
   const agora = new Date(), k = hoje();
   $('ini-data').textContent = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
   // ano em 12 tracinhos
@@ -2857,7 +2858,10 @@ setInterval(() => { if (document.visibilityState === 'visible') sincTarefas(); }
 // Seção nova e separada (paginas.js, pc-sync.js, armazem.js): só ela usa o IndexedDB "jj-dados". Se falhar ao carregar, o resto do app segue igual.
 import('./paginas.js').then((m) => m.iniciar({ abrirCamada, fecharCamada, abrirFolha, buscarLigacao, nuvem })).catch((err) => console.warn('páginas do PC indisponíveis:', err));
 // A aba Journal organizada como o PC (espaços, linha do tempo única, Pessoas e lugares). Se não carregar, vale o Journal de antes.
-import('./journal-pc.js').then((m) => m.iniciar({ ESPACOS, itensJournal, fotosJournal, cartao, atalhoEntrevista, abrirItem, abrirCamada, fecharCamada, abrirFolha, carregarFoto, temNews, desenharNews: () => { renderNews(); atualizarEdicoes(); }, mudouAlgo: () => { pintarAniversarios(); pintarNeste(); } })).catch((err) => console.warn('Journal por espaços indisponível:', err));
+// Finanças (financas.js): lançamentos do banco, categorias e dúvidas. As ligações abaixo são tudo o que ele precisa do app.
+const ligacoesFinancas = { nuvem, abrirFolha, abrirCamada, fecharCamada, abrirDesbloqueio: () => window.JJ_PC?.abrir?.(), abrirFinancas: () => { window.irPara('journal'); window.JJ_JOR?.abrirFinancas?.(); } };
+import('./financas.js').then((m) => m.iniciar(ligacoesFinancas)).catch((err) => console.warn('Finanças indisponíveis:', err));
+import('./journal-pc.js').then((m) => m.iniciar({ financas: ligacoesFinancas, ESPACOS, itensJournal, fotosJournal, cartao, atalhoEntrevista, abrirItem, abrirCamada, fecharCamada, abrirFolha, carregarFoto, temNews, desenharNews: () => { renderNews(); atualizarEdicoes(); }, mudouAlgo: () => { pintarAniversarios(); pintarNeste(); } })).catch((err) => console.warn('Journal por espaços indisponível:', err));
 
 // ================= ESPELHO CIFRADO DOS DADOS (Etapa 2, Fase 4c) =================
 // Segundo canal, em paralelo ao backup do GitHub: dias, notas, memórias, contadores, hábitos e plano também vão (cifrados) pela nuvem

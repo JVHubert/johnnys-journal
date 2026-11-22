@@ -156,7 +156,7 @@ try {
   await page.waitForTimeout(800)
   ok(await page.isHidden('#pc-sobre'), 'a tela da senha fechou sozinha e a aba Journal continua ali')
   const abas = await page.$$eval('#jor-espacos [role="tab"]', (xs) => xs.map((x) => x.dataset.e))
-  ok(abas.join() === 'journal,faculdade,cursos,notas,inbox,@pessoas', `seletor na ordem do PC: ${abas.join(', ')}`)
+  ok(abas.join() === 'journal,faculdade,cursos,notas,inbox,@financas,@pessoas', `seletor na ordem do PC: ${abas.join(', ')}`)
   const nomes = await page.$$eval('#jor-espacos [role="tab"] span', (xs) => xs.map((x) => x.textContent))
   ok(nomes.slice(0, 3).join() === "Johnny's Journal,Faculdade,Cursos", 'nomes vindos do registro de espaços do PC')
   ok(!(await page.$('#jor-pc [data-a="abrir"]')), 'o convite some depois de abrir; ficou a linha "Atualizado"')

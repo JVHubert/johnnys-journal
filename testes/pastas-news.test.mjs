@@ -80,7 +80,7 @@ try {
   await page.waitForFunction((m) => { const s = window.JJ_PC?.estado(); return s && !s.sinc.rodando && s.contagem && s.contagem.paginas >= m }, naoTracker.length, { timeout: 180_000 })
   await page.waitForTimeout(800)
   const abas = await page.$$eval('#jor-espacos [role="tab"]', (xs) => xs.map((x) => x.dataset.e))
-  ok(abas.slice(-2).join() === '@news,@pessoas', 'News fica logo antes de Pessoas e lugares: ' + abas.join(', '))
+  ok(abas.slice(-3).join() === '@news,@financas,@pessoas', 'News e Finanças ficam logo antes de Pessoas e lugares: ' + abas.join(', '))
   for (const esp of ['faculdade', 'cursos', 'notas']) {
     await page.click(`#jor-espacos [data-e="${esp}"]`); await page.waitForTimeout(1200)
     const chips = await page.$$eval('#jor-filtros button', (xs) => xs.map((x) => x.textContent))
