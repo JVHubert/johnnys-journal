@@ -1478,3 +1478,8 @@ body:has(.grav-escuro) .ff:not(.acordada) { opacity: .5; }
   .fin-vista.entra, .fin-cartao.entra, .fin-anel::before, .fin-anel-svg .arco, .fin-anel-svg .luz, .fin-barra i, .fin-cat-barra i, .fin-tudo-anel .fin-anel-svg, .fin-check path, .fin-atualizar.girando svg { animation: none !important; }
   .fin-cartao.sai, .fin-prog b, .fin-seg button, .fin-chip, .fin-cand { transition: none !important; }
 }
+
+/* 2.100: gravação de onde a tarefa ditada saiu (detalhe da tarefa) */
+.det2-audio { margin: 0 0 16px; }
+.det2-audio-rot { margin: 0 0 8px; font-size: .9rem; color: var(--apagado); }
+.det2-audio .aud-barra { position: static; margin: 0; box-shadow: none; }

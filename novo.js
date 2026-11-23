@@ -196,6 +196,8 @@ function criarTarefa(info) {
     id, titulo: info.titulo, data: info.data || null, hora: info.hora || null, repetir: info.repetir || null,
     projeto: info.projeto || null, etiquetas: info.etiquetas || [], importante: !!info.importante, feita: false,
     concluidaEm: null, notas: info.notas || null, lembrete: info.lembrete || null, origem: null, criada: agora, mudou: agora,
+    // 2.100: a gravação de onde a tarefa ditada saiu (o recibo; o som sobe cifrado para a nuvem pelo audio.js)
+    ...(info.audio && info.audio.chave ? { audio: info.audio } : {}),
   };
   T.pend[id] = 1;
   salvarT(); renderTarefas(); renderInicio(); agendarSincT();
@@ -368,6 +370,18 @@ const novoSubId = () => 's' + Date.now().toString(36) + Math.random().toString(3
 function abrirDetalhe(id) {
   if (!T.lista[id]) return;
   const el = h('<div class="det2"></div>');
+  // 2.100: tarefa ditada traz a gravação de onde saiu. O player fica fora do redesenho (tocar não para ao mexer na tarefa).
+  let caixaAudio = null, player = null;
+  const montarAudio = (t) => {
+    if (!t.audio || !t.audio.chave || !window.JJAudio) return '';
+    if (!caixaAudio) {
+      caixaAudio = h('<div class="det2-audio"><p class="det2-audio-rot">De onde ela veio</p><div class="det2-audio-player"></div></div>');
+      player = window.JJAudio.montarPlayer(caixaAudio.querySelector('.det2-audio-player'), [t.audio], {
+        ui: { buscarLigacao }, reduzirMovimento: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      });
+    }
+    return '<div class="det2-audio-lugar"></div>';
+  };
   const desenhar = () => {
     const t = T.lista[id];
     if (!t) return;
@@ -398,6 +412,7 @@ function abrirDetalhe(id) {
       ${t.notasRicas
         ? `<textarea class="det2-notas" rows="4" readonly>${e(t.notas || '')}</textarea><small class="det-aviso">Esta anotação tem lista, imagem ou link: edite no PC.</small>`
         : `<textarea class="det2-notas" rows="4" placeholder="Anotações…" data-c="notas">${e(t.notas || '')}</textarea>`}
+      ${montarAudio(t)}
       <label class="det2-linha"><span>Repetir</span><select data-c="repetir">${REPETIR.map(([v, r]) => `<option value="${v}"${v === rep ? ' selected' : ''}>${r}</option>`).join('')}${rep === 'outro' ? `<option value="outro" selected>${e(rotuloRepetir(t.repetir))}</option>` : ''}</select></label>
       <div class="det2-linha"><span>Etiquetas</span><button class="det2-etiquetas">${(t.etiquetas || []).length ? t.etiquetas.map((x) => `<i class="tag">#${e(x)}</i>`).join('') : '<i class="apagado">+</i>'}</button></div>
       <div class="det2-linha"><span>Lembretes</span><button class="det2-lembrete">${t.lembrete ? '⏰ ' + e(curtoData(t.lembrete.slice(0, 10))) + ' ' + e(t.lembrete.slice(11, 16)) : '<i class="apagado">+</i>'}</button>
@@ -406,6 +421,8 @@ function abrirDetalhe(id) {
         <button class="det2-passo" data-p="feitos-" aria-label="Um pomodoro a menos"${pomo?.feitos ? '' : ' disabled'}>−</button><b>${pomo?.feitos || 0}</b><button class="det2-passo" data-p="feitos+" aria-label="Contar um pomodoro">+</button>
         <small>meta</small><button class="det2-passo" data-p="meta-" aria-label="Diminuir a meta"${pomo?.meta ? '' : ' disabled'}>−</button><b>${pomo?.meta || 0}</b><button class="det2-passo" data-p="meta+" aria-label="Aumentar a meta">+</button></span></div>
       <p class="meta salvo">Salvo · aparece também no PC</p>`;
+    const lugar = el.querySelector('.det2-audio-lugar');
+    if (lugar && caixaAudio) lugar.replaceWith(caixaAudio);
     ligar(t);
   };
 
@@ -481,7 +498,7 @@ function abrirDetalhe(id) {
     };
   }
   desenhar();
-  abrirCheia(el);
+  abrirCheia(el, () => player && player.parar());
 }
 
 /** Folha "Reagendar" (abre ao tocar no aviso de uma tarefa): Daqui 1h, Hoje à noite, Amanhã, Próxima segunda ou Escolher data. */
@@ -731,7 +748,8 @@ async function gravarFala({ titulo, aoTexto, soTexto, aoTarefas }) {
   let cancelado = false, inicio = Date.now();
   const relogio = setInterval(() => { const s = Math.floor((Date.now() - inicio) / 1000); el.querySelector('#dit-relogio').textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`; }, 500);
   const desligarMedidor = window.medidorDeSom(fluxo, el.querySelector('.onda'), el.querySelector('.aviso-mudo'));
-  const terminar = () => { clearInterval(relogio); desligarMedidor(); el.querySelector('.onda').hidden = false; fluxo.getTracks().forEach((x) => x.stop()); };
+  let fimGravacao = 0;
+  const terminar = () => { fimGravacao = fimGravacao || Date.now(); clearInterval(relogio); desligarMedidor(); el.querySelector('.onda').hidden = false; fluxo.getTracks().forEach((x) => x.stop()); };
   abrirCheia(el, () => { cancelado = true; if (rec.state === 'recording') rec.stop(); terminar(); g.cancelada(); });
   el.querySelector('#dit-cancelar').onclick = fecharCamada;
   rec.onstop = async () => {
@@ -748,6 +766,11 @@ async function gravarFala({ titulo, aoTexto, soTexto, aoTarefas }) {
         : await falaParaTexto(blob, { hoje: hoje(), projetos: projetos(), etiquetas: [], app: 'tracker', soTexto: false });
       if (cancelado) return;
       g.concluir('transcrita');
+      // 2.100: o áudio fica ligado às tarefas que saírem dele, com o texto inteiro do que foi dito (dá para ouvir depois).
+      const segundos = Math.round(((fimGravacao || Date.now()) - inicio) / 100) / 10;
+      const reciboAudio = !soTexto && window.JJAudio && (r.texto || '').trim()
+        ? window.JJAudio.guardarAudio({ blob, segmentos: [[0, segundos, r.texto.trim()]], duracao: segundos }).catch(() => null)
+        : Promise.resolve(null);
       el.classList.remove('pensando');
       // Nada de perder a fala: se a IA não achou tarefa, ela vira UMA nota para conferir (título + texto inteiro).
       if (!soTexto && !r.tarefas.length && (r.texto || '').trim()) {
@@ -797,8 +820,10 @@ async function gravarFala({ titulo, aoTexto, soTexto, aoTarefas }) {
         });
         saida.querySelectorAll('input[type="checkbox"]').forEach((c) => (c.onchange = conferir));
         salvarB.hidden = !r.tarefas.length;
-        salvarB.onclick = () => {
+        salvarB.onclick = async () => {
           const marcadas = [...saida.querySelectorAll('input:checked')].map((c) => Number(c.dataset.i));
+          salvarB.disabled = true;
+          const audio = await reciboAudio;
           marcadas.forEach((i) => {
             const t = r.tarefas[i];
             const titulo = (saida.querySelector(`[data-t="${i}"]`)?.value || '').trim() || t.titulo;
@@ -806,8 +831,9 @@ async function gravarFala({ titulo, aoTexto, soTexto, aoTarefas }) {
             // Título mudado à mão: a frase da IA não vale mais (ela traria o título antigo).
             const frase = titulo === t.titulo ? t.frase : '';
             const q = quando[i] || {};
-            aoTarefas({ ...t, titulo, notas, frase, data: t.data || q.data || null, hora: t.hora || q.hora || null, repetir: q.repetir || t.repetir || null, projeto: projetoFixo || t.projeto || null });
+            aoTarefas({ ...t, titulo, notas, frase, data: t.data || q.data || null, hora: t.hora || q.hora || null, repetir: q.repetir || t.repetir || null, projeto: projetoFixo || t.projeto || null, audio });
           });
+          if (audio) window.JJAudio.subirPendentes();
           fecharCamada();
           avisar(marcadas.length === 1 ? 'Tarefa criada.' : `${marcadas.length} tarefas criadas.`);
         };
@@ -865,7 +891,7 @@ function ditarTarefas() {
 // data null (escolhida "Sem data") não vira a data da fala.
 function criarDaFala(t, projetoFixo = null, base = hoje()) {
   const r = lerTarefaRapida(t.frase || t.titulo, base);
-  criarTarefa({ titulo: t.titulo || r.titulo, data: t.data === undefined ? r.data : t.data, hora: t.hora || r.hora, repetir: t.repetir || r.repetir, projeto: projetoFixo || t.projeto || r.projeto, etiquetas: t.etiquetas?.length ? t.etiquetas : r.etiquetas, importante: t.importante || r.importante, notas: t.notas });
+  criarTarefa({ titulo: t.titulo || r.titulo, data: t.data === undefined ? r.data : t.data, hora: t.hora || r.hora, repetir: t.repetir || r.repetir, projeto: projetoFixo || t.projeto || r.projeto, etiquetas: t.etiquetas?.length ? t.etiquetas : r.etiquetas, importante: t.importante || r.importante, notas: t.notas, audio: t.audio || null });
 }
 
 // ---------- tarefas escondidas na entrevista (17/11) ----------
@@ -934,7 +960,7 @@ function mostrarTarefasDaEntrevista(k, lista, fim) {
       const titulo = (el.querySelector(`[data-t="${i}"]`).value || '').trim() || t.titulo;
       const q = quando[i];
       // Título mudado à mão: a frase da IA não vale mais. Data: a escolhida na folha, ou a da fala.
-      criarDaFala({ ...t, titulo, frase: titulo === t.titulo ? t.frase : '', data: q ? q.data || null : null, hora: q ? q.hora || null : null, repetir: q ? q.repetir || null : null }, null, k);
+      criarDaFala({ ...t, titulo, notas: t.notas || (t.trecho ? 'Você disse na entrevista: “' + t.trecho + '”' : null), frase: titulo === t.titulo ? t.frase : '', data: q ? q.data || null : null, hora: q ? q.hora || null : null, repetir: q ? q.repetir || null : null }, null, k);
     });
     fecharCamada();
     avisar(marcadas.length === 1 ? 'Tarefa criada.' : `${marcadas.length} tarefas criadas.`);
