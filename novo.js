@@ -1918,11 +1918,11 @@ async function atualizarJv11() {
 }
 
 /** Chips dos hábitos que faltam hoje (Início e "Seu dia"). `aoMudar` redesenha quem chamou. */
-function chipsDeHabitos(box, aoMudar, antesDeIr) {
+function chipsDeHabitos(box, aoMudar, antesDeIr, filtro) {
   const k = hoje();
   box.innerHTML = '';
-  const faltam = HABITOS.filter((x) => ativo(x, k) && !['ok', 'na'].includes(estado(x, k)));
-  if (!faltam.length) box.appendChild(h('<p class="meta">Todos marcados hoje.</p>'));
+  const faltam = HABITOS.filter((x) => ativo(x, k) && !['ok', 'na'].includes(estado(x, k)) && (!filtro || filtro(x)));
+  if (!faltam.length) box.appendChild(h(`<p class="meta">${filtro ? 'Os da manhã já estão marcados.' : 'Todos marcados hoje.'}</p>`));
   faltam.forEach((x) => {
     // Água e PM3 têm quantidade: o toque abre a tela Hábitos de hoje para marcar lá.
     const b = h(`<button class="chip-habito"><i class="caixa"></i>${e(x.curto)}</button>`);
@@ -1939,13 +1939,25 @@ function chipsDeHabitos(box, aoMudar, antesDeIr) {
 
 const fecharTodasCamadas = async () => { while (camadas.length) await fecharCamada(); };
 
+// Pela manhã (antes do meio-dia) "Seu dia" mostra só os hábitos do grupo Manhã. A entrevista oferecida é a de
+// ontem, se faltou; a de hoje só aparece a partir das 18h. Sem nenhuma das duas, o botão some.
+const entrevistaFeita = (k) => { const ent = lerDia(k).entrevista; return !!(ent && ent.respostas.some(Boolean)); };
+function entrevistaParaOferecer() {
+  const ontem = somaDias(hoje(), -1);
+  if (!entrevistaFeita(ontem)) return { k: ontem, texto: 'Fazer a entrevista de ontem' };
+  if (new Date().getHours() >= 18 && !entrevistaFeita(hoje())) return { k: hoje(), texto: 'Fazer a entrevista de hoje' };
+  return null;
+}
 function abrirSeuDia() {
   if (document.querySelector('.seu-dia')) return;
   const k = hoje();
+  const manha = new Date().getHours() < 12;
+  const filtro = manha ? (x) => x.grupo === 'Manhã' : null;
+  const ent = entrevistaParaOferecer();
   const el = h(`<div class="seu-dia"><h2>Seu dia</h2><p class="meta" id="sd-resumo"></p>
     <div class="card" id="sd-tarefas-box"><div id="sd-tarefas"></div></div>
-    <h2 class="secao">Hábitos que faltam</h2><div class="chips-habito" id="sd-habitos"></div>
-    <button class="botao violeta grande" id="sd-entrevista">Fazer a entrevista de hoje</button>
+    <h2 class="secao">${manha ? 'Hábitos da manhã' : 'Hábitos que faltam'}</h2><div class="chips-habito" id="sd-habitos"></div>
+    ${ent ? `<button class="botao violeta grande" id="sd-entrevista">${e(ent.texto)}</button>` : ''}
     <button class="botao grande" id="sd-inicio">Ir para o Início</button></div>`);
   const desenhar = () => {
     const lista = vivas().filter((t) => !t.feita && t.data && t.data <= k).sort((a, b) => (atrasada(b) - atrasada(a)) || ordenar(a, b));
@@ -1953,12 +1965,15 @@ function abrirSeuDia() {
     if (!lista.length) box.appendChild(vazio('Nada para hoje.'));
     lista.slice(0, 6).forEach((t) => box.appendChild(linhaTarefa(t)));
     if (lista.length > 6) box.appendChild(h(`<p class="meta" style="padding:8px 14px">e mais ${lista.length - 6} em Tarefas</p>`));
-    const faltam = HABITOS.filter((x) => ativo(x, k) && !['ok', 'na'].includes(estado(x, k))).length;
-    el.querySelector('#sd-resumo').textContent = `${lista.length} ${lista.length === 1 ? 'tarefa' : 'tarefas'} para hoje · ${faltam} ${faltam === 1 ? 'hábito' : 'hábitos'} para marcar`;
-    chipsDeHabitos(el.querySelector('#sd-habitos'), desenhar, fecharTodasCamadas);
+    const faltam = HABITOS.filter((x) => ativo(x, k) && !['ok', 'na'].includes(estado(x, k)) && (!filtro || filtro(x))).length;
+    el.querySelector('#sd-resumo').textContent = `${lista.length} ${lista.length === 1 ? 'tarefa' : 'tarefas'} para hoje · ${faltam} ${faltam === 1 ? 'hábito' : 'hábitos'}${manha ? ' da manhã' : ''} para marcar`;
+    chipsDeHabitos(el.querySelector('#sd-habitos'), desenhar, fecharTodasCamadas, filtro);
   };
   desenhar();
-  el.querySelector('#sd-entrevista').onclick = async () => { await fecharTodasCamadas(); irPara('inicio'); abrirEntrevistaDeHoje(); };
+  if (ent) el.querySelector('#sd-entrevista').onclick = async () => {
+    await fecharTodasCamadas(); irPara('inicio');
+    atual = ent.k; history.pushState({ tela: 'entrevista' }, ''); irPara('entrevista'); iniciarEnt('dia');
+  };
   el.querySelector('#sd-inicio').onclick = async () => { await fecharTodasCamadas(); irPara('inicio'); };
   abrirFolha(el);
 }
@@ -1976,7 +1991,6 @@ function abrirBoletim(data) {
   el.querySelector('.bol-dia').onclick = () => abrirSeuDia();
   abrirCheia(el);
 }
-let seuDiaAbertoEm = null;
 let boletimAberto = null;
 // Edições já lidas (qualquer dia), para a aba News marcar o que falta ler.
 const lidosJv11 = () => new Set(lerLS('jj-jv11-lidos', []));
@@ -1995,8 +2009,7 @@ window.addEventListener('message', (ev) => {
     if (v >= 0.92) marcarLido(boletimAberto);
     if (v >= 0.92 && boletimAberto === hoje() && lerLS('jj-jv11-lido', null) !== hoje()) {
       gravarLS('jj-jv11-lido', hoje());
-      renderInicio();
-      if (seuDiaAbertoEm !== hoje()) { seuDiaAbertoEm = hoje(); setTimeout(abrirSeuDia, 500); } // terminou de ler: sobe "Seu dia"
+      renderInicio(); // "Seu dia" não abre mais sozinho (pedido do JV, 25/11): só pelo botão do topo ou o do fim do boletim
     }
   } else if (ev.data.jv11 === 'seudia') abrirSeuDia();
 });
