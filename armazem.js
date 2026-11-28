@@ -218,6 +218,29 @@ export async function buscar(texto, limite = 200) {
   return achados.slice(0, limite).map((a) => ({ meta: metas.get(a.id), onde: a.onde }))
 }
 
+/**
+ * Página da pessoa (2.101.0): as páginas em que algum dos termos (nome completo, apelidos) aparece como palavra inteira,
+ * no título ou no texto inteiro, sem acento e sem maiúscula. Mesma regra do PC (/api/pessoa). Devolve [{ meta, onde, termo }].
+ */
+export async function paginasComTermos(termos) {
+  const lista = [...new Set(termos.map((t) => normalizar(t).trim().replace(/\s+/g, ' ')).filter((t) => t.length >= 2))].sort((a, b) => b.length - a.length)
+  if (!lista.length) return []
+  const re = new RegExp('(^|[^a-z0-9])(' + lista.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![a-z0-9])')
+  const idx = await montarIndice()
+  const metas = new Map((await listarMetas()).map((m) => [m.id, m]))
+  const achados = []
+  for (const [id, r] of idx) {
+    const m = metas.get(id)
+    if (!m) continue
+    const noTexto = re.exec(r.c)
+    const noTitulo = noTexto ? null : re.exec(r.t)
+    if (!noTexto && !noTitulo) continue
+    const achado = noTexto || noTitulo
+    achados.push({ meta: m, onde: noTexto ? noTexto.index + noTexto[1].length : -1, termo: achado[2] })
+  }
+  return achados
+}
+
 // ---------------------------------------------------------------- imagens (cache)
 export const lerArquivo = (k) => ler('arquivos', k)
 export const gravarArquivo = (k, bytes, mime) => transacao(['arquivos'], 'readwrite', (t) => { t.objectStore('arquivos').put({ k, bytes, mime }) })

@@ -210,8 +210,52 @@ async function vistaLeitura({ id }) {
       const alvo = s.dataset.pagina
       if (alvo && U.metas.some((m) => m.id === alvo)) { s.classList.add('ativo'); s.setAttribute('role', 'link'); s.tabIndex = 0; s.onclick = () => ir('leitura', { id: alvo }) }
     })
+    sublinharPessoas(el.querySelector('.pc-doc')).catch(() => {})
   }
   return el
+}
+// Nomes de pessoas sublinhados (2.101.0, como no PC): nome completo ou apelido da lista de pessoas, palavra inteira,
+// sem ligar para acento ou maiúscula. Tocar abre a página da pessoa (vista 'mencao', registrada pelo journal-pc.js).
+const letraSemAcento = (s) => Array.from(s, (c) => (c.normalize('NFD')[0] || c).toLowerCase()).join('')
+async function sublinharPessoas(raiz) {
+  if (!raiz || !VISTAS.mencao) return
+  const pes = await A.lerPessoas()
+  const pares = []
+  for (const p of (pes?.obj?.lista || [])) for (const t of [p.nome, ...(p.apelidos || [])]) {
+    const limpo = letraSemAcento(String(t || '').trim())
+    if (limpo.length >= 2) pares.push([limpo, p.id])
+  }
+  if (!pares.length) return
+  pares.sort((a, b) => b[0].length - a[0].length)
+  const dono = new Map(pares)
+  const re = new RegExp('(^|[^\\p{L}\\p{N}])(' + pares.map(([t]) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?=$|[^\\p{L}\\p{N}])', 'gu')
+  const nos = []
+  const andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest('a, code, pre, .link-pagina, .mencao-pessoa') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) })
+  while (andar.nextNode()) nos.push(andar.currentNode)
+  for (const no of nos) {
+    const texto = no.nodeValue
+    const limpo = letraSemAcento(texto)
+    re.lastIndex = 0
+    const pedacos = []
+    let m, desde = 0
+    while ((m = re.exec(limpo))) {
+      const ini = m.index + m[1].length, fim = ini + m[2].length
+      pedacos.push([desde, ini, null], [ini, fim, dono.get(m[2])])
+      desde = fim
+    }
+    if (!pedacos.length) continue
+    pedacos.push([desde, texto.length, null])
+    const frag = document.createDocumentFragment()
+    for (const [a, b, id] of pedacos) {
+      if (a >= b) continue
+      if (!id) { frag.appendChild(document.createTextNode(texto.slice(a, b))); continue }
+      const s = document.createElement('span')
+      s.className = 'mencao-pessoa'; s.textContent = texto.slice(a, b); s.setAttribute('role', 'link'); s.tabIndex = 0
+      s.onclick = () => ir('mencao', { tipo: 'pessoa', chave: id })
+      frag.appendChild(s)
+    }
+    no.replaceWith(frag)
+  }
 }
 const safeEditavel = (doc) => { try { return docEditavel(doc) } catch { return false } }
 

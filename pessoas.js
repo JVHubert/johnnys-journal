@@ -1,7 +1,7 @@
 // Pessoas do JV (aniversários e idade; nas Fases 13 e 15 também as menções no diário).
 // Fica em dados/pessoas.json: { id, nome, apelidos: [], nascimento: 'AAAA-MM-DD' | '--MM-DD' }.
 // O ano é opcional: sem ele, o programa sabe o dia do aniversário mas não a idade.
-import { hojeTexto, somarDias, paraTexto } from './datas.js'
+import { hojeTexto, somarDias, paraTexto, diferencaDias } from './datas.js'
 
 export const pessoasIniciais = () => ({ versao: 1, lista: [] })
 
@@ -49,6 +49,38 @@ export function aniversariosPorDia(pessoas) {
     ;(mapa[dm] ||= []).push(pessoa.nome)
   }
   return mapa
+}
+
+// Página da pessoa (2.101.0), no PC e no celular: a idade de verdade e o anel até o próximo aniversário.
+/**
+ * Idade e aniversário no dia `hoje`: { idade (null sem o ano), proximo 'AAAA-MM-DD', faltam (dias),
+ * fracao (0 a 1: quanto do ano já andou desde o último aniversário), ehHoje, fara (a idade que fará) }.
+ */
+export function idadeEAniversario(nascimento, hoje = hojeTexto()) {
+  const dm = diaEMes(nascimento)
+  if (!dm) return null
+  const n = String(nascimento).trim()
+  const anoNasc = /^\d{4}-/.test(n) ? Number(n.slice(0, 4)) : null
+  const ano = Number(hoje.slice(0, 4))
+  // 29 de fevereiro: em ano sem ele, conta 28.
+  const noAno = (a) => {
+    const d = `${a}-${dm}`
+    return dm === '02-29' && new Date(a, 1, 29).getMonth() !== 1 ? `${a}-02-28` : d
+  }
+  const ehHoje = noAno(ano) === hoje
+  const passou = noAno(ano) <= hoje
+  const proximo = ehHoje ? noAno(ano) : passou ? noAno(ano + 1) : noAno(ano)
+  const ultimo = passou ? noAno(ano) : noAno(ano - 1)
+  const total = diferencaDias(ehHoje ? noAno(ano + 1) : proximo, ultimo) || 365
+  const andou = diferencaDias(hoje, ultimo)
+  const idade = anoNasc ? (passou ? ano : ano - 1) - anoNasc : null
+  return {
+    idade, ehHoje, proximo,
+    faltam: ehHoje ? 0 : diferencaDias(proximo, hoje),
+    fracao: ehHoje ? 1 : Math.min(1, Math.max(0, andou / total)),
+    desde: ehHoje ? 0 : andou,
+    fara: anoNasc ? Number(proximo.slice(0, 4)) - anoNasc : null,
+  }
 }
 
 /** "24/10/1965" ou "24/10 (sem ano)". */

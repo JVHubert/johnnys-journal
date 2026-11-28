@@ -2900,7 +2900,7 @@ import('./paginas.js').then((m) => m.iniciar({ abrirCamada, fecharCamada, abrirF
 // Finanças (financas.js): lançamentos do banco, categorias e dúvidas. As ligações abaixo são tudo o que ele precisa do app.
 const ligacoesFinancas = { nuvem, abrirFolha, abrirCamada, fecharCamada, abrirDesbloqueio: () => window.JJ_PC?.abrir?.(), abrirFinancas: () => { window.irPara('journal'); window.JJ_JOR?.abrirFinancas?.(); } };
 import('./financas.js').then((m) => m.iniciar(ligacoesFinancas)).catch((err) => console.warn('Finanças indisponíveis:', err));
-import('./journal-pc.js').then((m) => m.iniciar({ financas: ligacoesFinancas, ESPACOS, itensJournal, fotosJournal, cartao, atalhoEntrevista, abrirItem, abrirCamada, fecharCamada, abrirFolha, carregarFoto, temNews, desenharNews: () => { renderNews(); atualizarEdicoes(); }, mudouAlgo: () => { pintarAniversarios(); pintarNeste(); } })).catch((err) => console.warn('Journal por espaços indisponível:', err));
+import('./journal-pc.js').then((m) => m.iniciar({ financas: ligacoesFinancas, tarefas: vivas, alternarFeita, criarTarefaDoTexto: (texto) => { const r = lerTarefaRapida(texto, hoje()); if (r.titulo) criarTarefa(r); }, ESPACOS, itensJournal, fotosJournal, cartao, atalhoEntrevista, abrirItem, abrirCamada, fecharCamada, abrirFolha, carregarFoto, temNews, desenharNews: () => { renderNews(); atualizarEdicoes(); }, mudouAlgo: () => { pintarAniversarios(); pintarNeste(); } })).catch((err) => console.warn('Journal por espaços indisponível:', err));
 
 // ================= ESPELHO CIFRADO DOS DADOS (Etapa 2, Fase 4c) =================
 // Segundo canal, em paralelo ao backup do GitHub: dias, notas, memórias, contadores, hábitos e plano também vão (cifrados) pela nuvem

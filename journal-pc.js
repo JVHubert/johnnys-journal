@@ -8,7 +8,7 @@ import * as A from './armazem.js'
 import * as S from './pc-sync.js'
 import * as P from './paginas.js'
 import { indiceDeMencoes } from './mencoes.js'
-import { proximosAniversarios, aniversariosDoMes, diaEMes, listaDePessoas } from './pessoas.js'
+import { proximosAniversarios, aniversariosDoMes, diaEMes, listaDePessoas, idadeEAniversario } from './pessoas.js'
 import { hojeTexto } from './datas.js'
 import * as LT from './linha-tempo.js'
 import * as G from './galeria.js'
@@ -681,7 +681,166 @@ function marcar(trecho, termos) {
   for (const [a, b] of marcas) { if (a < pos) continue; out += e(trecho.slice(pos, a)) + '<mark>' + e(trecho.slice(a, b)) + '</mark>'; pos = b }
   return out + e(trecho.slice(pos))
 }
+// ---------------------------------------------------------------- página da pessoa (2.101.0, igual à do PC)
+// No centro, a idade num anel que enche até o próximo aniversário; depois os números, a fita dos anos, o que o JV anotou
+// sobre ela no PC, as tarefas que a citam (dá para criar e concluir), as fotos dos dias e a linha do tempo inteira.
+// Procura no TEXTO INTEIRO de todas as páginas guardadas aqui (não só no começo das entradas do diário).
+const plural = (n, um, varios) => `${num(n)} ${n === 1 ? um : varios}`
+const textoDoNo = (no) => (!no || typeof no !== 'object' ? (typeof no === 'string' ? no : '') : no.type === 'text' ? no.text || '' : (no.content || []).map(textoDoNo).join(' '))
+function fraseDoAniversario(info) {
+  if (!info) return ''
+  if (info.ehHoje) return info.idade != null ? `Hoje é o aniversário: ${info.idade} anos.` : 'Hoje é o aniversário!'
+  if (info.desde <= 7) return (info.idade != null ? `Fez ${info.idade} ` : 'Fez aniversário ') + (info.desde === 1 ? 'ontem' : `há ${info.desde} dias`) + '.'
+  return (info.fara != null ? `Faz ${info.fara} ` : 'Aniversário ') + (info.faltam === 1 ? 'amanhã' : `em ${info.faltam} dias`) + `, ${dataCurtaDeChave(info.proximo)}.`
+}
+async function vistaPessoa(id) {
+  const pes = await A.lerPessoas()
+  const pessoa = listaDePessoas(pes?.obj).find((p) => p.id === id)
+  if (!pessoa) return h(`<div class="pc-vista">${P.topo('', '')}<p class="vazio pc-vazio">Essa pessoa não está mais na sua lista.</p></div>`)
+  const termos = [pessoa.nome, ...(pessoa.apelidos || [])].filter(Boolean)
+  const termosN = [...new Set(termos.map((t) => norm(t).trim()).filter((t) => t.length >= 2))].sort((a, b) => b.length - a.length)
+  await A.completarResumos().catch(() => {})
+  const achados = (await A.paginasComTermos(termos))
+    .map((a) => ({ ...a, dia: a.meta.data || chaveDeMs(a.meta.quando) }))
+    .sort((a, b) => (b.dia || '').localeCompare(a.dia || ''))
+  const hoje = hojeTexto()
+  const info = idadeEAniversario(pessoa.nascimento, hoje)
+  const primeiroNome = pessoa.nome.split(' ')[0]
+  const comDia = achados.filter((a) => a.dia)
+  const primeira = comDia[comDia.length - 1]?.dia
+  const ultima = comDia[0]?.dia
+  const haDias = ultima ? Math.max(0, Math.round((new Date(hoje + 'T12:00') - new Date(ultima + 'T12:00')) / 864e5)) : null
+  // fita dos anos
+  const porAno = new Map()
+  for (const a of comDia) porAno.set(a.dia.slice(0, 4), (porAno.get(a.dia.slice(0, 4)) || 0) + 1)
+  const anos = []
+  if (porAno.size) { const ks = [...porAno.keys()].map(Number); for (let y = Math.min(...ks); y <= Math.max(...ks); y++) anos.push({ ano: String(y), n: porAno.get(String(y)) || 0 }) }
+  const maior = anos.reduce((m, x) => (x.n > (m?.n || 0) ? x : m), null)
+  const fotos = achados.flatMap((a) => (a.meta.imagens || []).map((hash) => ({ hash, id: a.meta.id, dia: a.dia })))
+  const R = 86, C = 2 * Math.PI * R
+  const outros = (pessoa.apelidos || []).filter(Boolean)
+  const frase = fraseDoAniversario(info)
+  const el = h(`<div class="pc-vista men-vista pessoa-vista">
+    <div class="pc-luz" aria-hidden="true"></div>
+    ${P.topo('', '')}
+    <section class="pessoa-cab">
+      <div class="pessoa-anel${info?.ehHoje ? ' festa' : ''}" role="img" aria-label="${info?.idade != null ? info.idade + ' anos' : 'idade desconhecida'}">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="trilho" cx="100" cy="100" r="${R}"/><circle class="cheio" cx="100" cy="100" r="${R}" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${C.toFixed(1)}"/></svg>
+        <div class="pessoa-anel-centro">${info?.idade != null ? `<b class="pessoa-idade">${info.idade}</b><small>${info.idade === 1 ? 'ano' : 'anos'}</small>` : `<small class="pessoa-sem">${info ? 'idade sem o ano' : 'sem data de nascimento'}</small>`}</div>
+      </div>
+      <h1>${e(pessoa.nome)}</h1>
+      ${outros.length ? `<p class="pessoa-apelidos">Também: ${e(outros.join(', '))}</p>` : ''}
+      ${frase ? `<p class="pessoa-frase">${e(frase)}</p>` : ''}
+    </section>
+    <section class="pessoa-numeros" aria-label="Números">
+      <div><b class="pc-num">${num(achados.length)}</b><span>${achados.length === 1 ? 'página cita' : 'páginas citam'} ${e(primeiroNome)}</span></div>
+      <div><b class="pc-num">${primeira ? primeira.slice(0, 4) : '—'}</b><span>a primeira vez</span></div>
+      <div><b class="pc-num">${haDias == null ? '—' : haDias === 0 ? 'hoje' : num(haDias)}</b><span>${haDias == null || haDias === 0 ? 'a última vez' : haDias === 1 ? 'dia desde a última' : 'dias desde a última'}</span></div>
+    </section>
+    ${anos.length > 1 ? `<section class="pessoa-anos" aria-label="Páginas por ano">
+      <p class="pessoa-sub">${e(`${maior.ano} foi o ano em que ${primeiroNome} mais apareceu: ${plural(maior.n, 'página', 'páginas')}.`)}</p>
+      <div class="pessoa-fita">${anos.map((a, i) => `<button type="button" class="pessoa-barra${a === maior ? ' maior' : ''}" data-ano="${a.ano}" ${a.n ? '' : 'disabled'} style="--h:${Math.max(a.n ? 8 : 2, Math.round((a.n / maior.n) * 100))}%;--i:${i}" aria-label="${a.ano}: ${plural(a.n, 'página', 'páginas')}"><span class="pessoa-barra-col"><span class="pessoa-barra-n">${a.n || ''}</span></span><span class="pessoa-barra-ano">'${a.ano.slice(2)}</span></button>`).join('')}</div>
+    </section>` : ''}
+    <section class="pessoa-bloco">
+      <h2>O que lembrar sobre ${e(primeiroNome)}</h2>
+      ${pessoa.notas ? `<p class="pessoa-notas">${e(pessoa.notas)}</p>` : '<p class="pessoa-sub">Nada anotado ainda. Gostos e ideias de presente se anotam na página dela no Journal do PC.</p>'}
+    </section>
+    <section class="pessoa-bloco" id="pessoa-tarefas"></section>
+    ${fotos.length ? `<section class="pessoa-bloco"><h2>${e(plural(fotos.length, 'foto', 'fotos'))} dos dias com ${e(primeiroNome)}</h2><div class="pessoa-fotos" id="pessoa-fotos"></div></section>` : ''}
+    ${achados.length ? `<section class="pessoa-bloco"><h2>Onde ${e(primeiroNome)} aparece</h2><div id="pessoa-linhas"></div></section>` : `<p class="vazio pc-vazio">${e(primeiroNome)} ainda não aparece em nenhuma página.</p>`}
+    <p class="meta men-nota">Calculado aqui no celular, no texto inteiro das páginas. Conta o nome completo e os apelidos.</p>
+  </div>`)
+
+  // tarefas que citam a pessoa (título ou anotação)
+  const reT = new RegExp('(^|[^a-z0-9])(' + termosN.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')($|[^a-z0-9])')
+  const desenharTarefas = () => {
+    const caixa = el.querySelector('#pessoa-tarefas')
+    if (!caixa) return
+    const todas = (ui?.tarefas?.() || []).filter((t) => reT.test(norm(`${t.titulo || ''} ${textoDoNo(t.notas)}`)))
+    const abertas = todas.filter((t) => !t.feita), feitas = todas.length - abertas.length
+    caixa.innerHTML = `<h2>${abertas.length ? e(`${plural(abertas.length, 'tarefa', 'tarefas')} com ${primeiroNome}`) : e(`Nenhuma tarefa em aberto com ${primeiroNome}`)}</h2>
+      <ul class="pessoa-tarefas">${abertas.map((t) => `<li><button type="button" class="pessoa-caixa" data-id="${e(t.id)}" aria-label="Concluir: ${e(t.titulo)}"></button><span>${e(t.titulo)}</span>${t.data ? `<small class="${t.data < hoje ? 'atrasada' : ''}">${e(dataCurtaDeChave(t.data))}</small>` : ''}</li>`).join('')}</ul>
+      ${ui?.criarTarefaDoTexto ? `<form class="pessoa-nova"><input class="pessoa-nova-tarefa" enterkeyhint="done" placeholder="Nova tarefa com ${e(primeiroNome)}" aria-label="Nova tarefa com ${e(primeiroNome)}"><button type="submit" class="botao menta pequeno">Criar</button></form>` : ''}
+      ${feitas ? `<p class="pessoa-sub">${e(plural(feitas, 'tarefa feita', 'tarefas feitas'))} com ${e(primeiroNome)}.</p>` : ''}`
+    caixa.querySelectorAll('.pessoa-caixa').forEach((b) => (b.onclick = () => {
+      b.classList.add('marcada')
+      setTimeout(() => { ui.alternarFeita?.(b.dataset.id); desenharTarefas() }, P.reduzMovimento() ? 0 : 260)
+    }))
+    const form = caixa.querySelector('.pessoa-nova')
+    if (form) form.onsubmit = (ev) => {
+      ev.preventDefault()
+      const v = form.querySelector('input').value.trim()
+      if (!v) return
+      // só o nome completo ou um apelido fazem a tarefa aparecer aqui: se não estiver no texto, vai entre parênteses
+      ui.criarTarefaDoTexto(termosN.some((t) => norm(v).includes(t)) ? v : `${v} (${pessoa.nome})`)
+      desenharTarefas()
+    }
+  }
+
+  el.depois = () => {
+    // o anel entra vazio e enche
+    const cheio = el.querySelector('.pessoa-anel .cheio')
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (cheio) cheio.style.strokeDashoffset = (C * (1 - (info?.fracao || 0))).toFixed(1) }))
+    desenharTarefas()
+    // fotos (as 12 primeiras; "Ver todas" traz o resto)
+    const grade = el.querySelector('#pessoa-fotos')
+    const porFoto = (f, i) => {
+      const b = h(`<button type="button" class="pessoa-foto" style="--i:${Math.min(i, 12)}" aria-label="Abrir a página de ${e(dataCurtaDeChave(f.dia))}"><img alt="" decoding="async"><span>${e(dataComAno(f.dia))}</span></button>`)
+      b.onclick = () => P.ir('leitura', { id: f.id })
+      P.imagemDoPC(f.hash, 'mini').then((u) => { if (u) b.querySelector('img').src = u; else b.classList.add('sem') }).catch(() => b.classList.add('sem'))
+      return b
+    }
+    if (grade) {
+      fotos.slice(0, 12).forEach((f, i) => grade.appendChild(porFoto(f, i)))
+      if (fotos.length > 12) {
+        const ver = h(`<button type="button" class="pessoa-link">Ver as ${num(fotos.length)} fotos</button>`)
+        ver.onclick = () => { ver.remove(); fotos.slice(12).forEach((f, i) => grade.appendChild(porFoto(f, i))) }
+        grade.after(ver)
+      }
+    }
+    // linha do tempo, por ano, 40 de cada vez (o trecho lê a página inteira)
+    const caixa = el.querySelector('#pessoa-linhas')
+    if (!caixa) return
+    let i = 0, anoAtual = null, obs = null, lista = null
+    const mais = async (ate = 0) => {
+      const fim = Math.max(Math.min(achados.length, i + 40), ate)
+      for (; i < fim; i++) {
+        const a = achados[i]
+        const ano = a.dia ? a.dia.slice(0, 4) : 'Sem data'
+        if (ano !== anoAtual) { anoAtual = ano; caixa.appendChild(h(`<h3 class="pessoa-ano" data-ano="${e(ano)}">${e(ano)}</h3>`)); lista = h('<div class="men-dias"></div>'); caixa.appendChild(lista) }
+        const b = h(`<button type="button" class="men-dia" style="--i:${Math.min(i % 40, 10)}"><span class="men-data">${e(dataCurtaDeChave(a.dia))}</span><b>${e(a.meta.titulo || 'Sem título')}</b><span class="men-trecho"></span></button>`)
+        b.onclick = () => P.ir('leitura', { id: a.meta.id })
+        lista.appendChild(b)
+        P.trechoDe(a.meta, a.onde, termosN).then((t) => { b.querySelector('.men-trecho').innerHTML = t || '' }).catch(() => {})
+      }
+      if (i < achados.length) {
+        const s = h('<div class="sentinela"></div>')
+        caixa.appendChild(s)
+        obs?.disconnect()
+        obs = new IntersectionObserver((v) => { if (v[0].isIntersecting) { obs.disconnect(); s.remove(); mais() } }, { rootMargin: '700px' })
+        obs.observe(s)
+      }
+    }
+    mais()
+    // tocar numa barra da fita leva àquele ano (carrega a lista até lá, se preciso)
+    el.querySelectorAll('.pessoa-barra[data-ano]').forEach((b) => (b.onclick = () => {
+      const ano = b.dataset.ano
+      let alvo = caixa.querySelector(`[data-ano="${ano}"]`)
+      if (!alvo) {
+        const k = achados.findIndex((a) => a.dia && a.dia.slice(0, 4) === ano)
+        if (k < 0) return
+        obs?.disconnect(); caixa.querySelector('.sentinela')?.remove()
+        mais(k + 1)
+        alvo = caixa.querySelector(`[data-ano="${ano}"]`)
+      }
+      alvo?.scrollIntoView({ behavior: P.reduzMovimento() ? 'auto' : 'smooth', block: 'start' })
+    }))
+  }
+  return el
+}
+
 async function vistaMencao({ tipo, chave }) {
+  if (tipo === 'pessoa') return vistaPessoa(chave)
   const men = (await mencoes()) || J.men
   const item = men?.indice[tipo === 'pessoa' ? 'pessoas' : 'lugares'].find((x) => (tipo === 'pessoa' ? x.id === chave : x.nome === chave))
   if (!item) return h(`<div class="pc-vista">${P.topo('', '')}<p class="vazio pc-vazio">Não encontrei mais essa menção.</p></div>`)

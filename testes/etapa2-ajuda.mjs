@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const aqui = path.dirname(fileURLToPath(import.meta.url))
 export const APP = path.resolve(aqui, '..')
 export const ETAPA2 = path.resolve(aqui, '../../etapa2-dados')
-const BLOCO = path.resolve(aqui, '../../../../2026.10.03 Bloco de Notas/01 Projeto')
+const BLOCO = path.resolve(aqui, '../../../../2026.10.03 Journal no PC/01 Projeto')
 export const PC_SRC = path.join(BLOCO, 'bloco-de-notas-2/src')
 const NUVEM_PASTA = path.join(BLOCO, 'ditado-nuvem')
 const REAIS = process.env.BLOCO_DADOS_REAIS || path.join(BLOCO, 'dados')
@@ -50,7 +50,7 @@ const pegar = (url) => new Promise((ok, falha) => { http.get(url, { agent: agent
 export async function subirServidores({ r2 = false } = {}) {
   const toml = path.join(temp, 'wrangler-teste.toml')
   fs.writeFileSync(toml, `name = "jv-ditado-teste"\nmain = "${path.join(NUVEM_PASTA, 'index.js').replace(/\\/g, '/')}"\ncompatibility_date = "2026-09-01"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "jv-journal"\ndatabase_id = "00000000-0000-0000-0000-000000000000"\n${r2 ? '[[r2_buckets]]\nbucket_name = "jv-journal-arquivos"\nbinding = "ARQUIVOS"\n' : ''}[vars]\nURL_PUBLICA = "${NUVEM}"\nSEGREDO = "${SEGREDO}"\n`)
-  const wr = spawn('npx', ['--yes', 'wrangler@latest', 'dev', '--local', '--config', toml, '--port', String(PORTA_NUVEM), '--persist-to', path.join(temp, 'estado-nuvem')], { cwd: NUVEM_PASTA, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const wr = spawn('npx', ['--yes', 'wrangler@4.152.0', 'dev', '--local', '--config', toml, '--port', String(PORTA_NUVEM), '--persist-to', path.join(temp, 'estado-nuvem')], { cwd: NUVEM_PASTA, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
   filhos.push(wr)
   wr.stdout.on('data', (d) => { logWr += d }); wr.stderr.on('data', (d) => { logWr += d })
   const py = spawn('python', ['-m', 'http.server', String(PORTA_APP), '--bind', '127.0.0.1'], { cwd: APP, stdio: 'ignore' })
