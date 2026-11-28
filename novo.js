@@ -4,6 +4,7 @@
 // datas.js e astro.js são cópias dos arquivos do Journal do PC (bloco-de-notas-2/src): copie de novo quando mudarem.
 import { lerTarefaRapida, proximaRepeticao, rotuloData, rotuloRepetir, idDaProximaRepeticao } from './datas.js';
 import { estacaoAtual, faseDaLua, NOME_ESTACAO } from './astro.js';
+import { atualizarAgenda, eventosDoDia, htmlEvento } from './agenda-cel.js';
 
 // ---------- pequenos ajudantes ----------
 const lerLS = (k, padrao = null) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? padrao; } catch (e) { return padrao; } };
@@ -293,20 +294,25 @@ function renderTarefas() {
     const hj = deHoje.filter((t) => t.data === k).sort(ordenar);
     if (atr.length) { lista.appendChild(secao('Atrasadas', 'coral')); atr.forEach((t) => lista.appendChild(linhaTarefa(t))); }
     lista.appendChild(secao('Hoje · ' + diaCurto(k)));
+    eventosDoDia(k).forEach((ev) => lista.appendChild(h(htmlEvento(ev, k))));
     if (hj.length) hj.forEach((t) => lista.appendChild(linhaTarefa(t)));
     else lista.appendChild(vazio(atr.length ? 'Nada marcado para hoje além das atrasadas.' : 'Nada para hoje. Toque em + para anotar.'));
   } else if (vista === 'proximos') {
     // Começa por hoje (as atrasadas ficam na aba Hoje) e depois os 7 dias seguintes.
     lista.appendChild(secao('Hoje · ' + diaCurto(k)));
+    const evHoje = eventosDoDia(k);
+    evHoje.forEach((ev) => lista.appendChild(h(htmlEvento(ev, k))));
     const hojeM = abertas.filter((t) => t.data === k).sort(ordenar);
     if (hojeM.length) hojeM.forEach((t) => lista.appendChild(linhaTarefa(t)));
-    else lista.appendChild(h('<p class="nada">Nada marcado</p>'));
+    else if (!evHoje.length) lista.appendChild(h('<p class="nada">Nada marcado</p>'));
     for (let i = 1; i <= 7; i++) {
       const d = somaDias(k, i);
       lista.appendChild(secao(i === 1 ? 'Amanhã · ' + diaCurto(d) : diaCurto(d)));
+      const evDia = eventosDoDia(d);
+      evDia.forEach((ev) => lista.appendChild(h(htmlEvento(ev, d))));
       const doDia = abertas.filter((t) => t.data === d).sort(ordenar);
       if (doDia.length) doDia.forEach((t) => lista.appendChild(linhaTarefa(t)));
-      else lista.appendChild(h('<p class="nada">Nada marcado</p>'));
+      else if (!evDia.length) lista.appendChild(h('<p class="nada">Nada marcado</p>'));
     }
   } else if (vista === 'inbox') {
     if (inbox.length) inbox.sort(ordenar).forEach((t) => lista.appendChild(linhaTarefa(t)));
@@ -2234,7 +2240,9 @@ function renderInicio() {
     const box = $('ini-hoje'); box.innerHTML = '';
     const lista = vivas().filter((t) => !t.feita && t.data && t.data <= k).sort((a, b) => (atrasada(b) - atrasada(a)) || ordenar(a, b));
     if (!ligacao && !DEMO) box.appendChild(vazio('Ligue o backup em Ajustes para ver as tarefas do PC aqui.'));
-    else if (!lista.length) box.appendChild(vazio('Nada para hoje.'));
+    const evHoje = eventosDoDia(k);
+    evHoje.forEach((ev) => box.appendChild(h(htmlEvento(ev, k))));
+    if ((ligacao || DEMO) && !lista.length && !evHoje.length) box.appendChild(vazio('Nada para hoje.'));
     lista.slice(0, 3).forEach((t) => box.appendChild(linhaTarefa(t)));
     $('ini-hoje-n').textContent = lista.length || '';
     $('ini-ver-tudo').textContent = 'Ver tudo ›';
@@ -2890,7 +2898,10 @@ window.aoSincronizar = async () => {
   enviarFotosPendentes();
   try { if (window.jjEspelho) window.jjEspelho.agendar(500); } catch (err) { /* o espelho nunca atrapalha */ }
 };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincTarefas(); renderInicio(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { sincTarefas(); renderInicio(); pedirAgenda(); } });
+// 2.104.0: compromissos do Google Agenda (pela nuvem) no Hoje da Início e nas abas Hoje e Próximos das Tarefas.
+function pedirAgenda() { if (DEMO) return; atualizarAgenda(nuvem).then((mudou) => { if (mudou) { renderInicio(); renderTarefas(); } }); }
+pedirAgenda();
 setInterval(() => { if (document.visibilityState === 'visible') sincTarefas(); }, 60000);
 
 // ================= PÁGINAS DO PC (Etapa 2) =================
