@@ -1787,7 +1787,7 @@ function abrirIlustracao(k) {
     $e('.il-sub').textContent = 'Lendo o seu dia para pensar em três cenas…';
     $e('[data-a="mais"]').disabled = true;
     try {
-      const r = await nuvem('/ilustracao/ideias', { texto, anteriores: rasc.mostradas.slice(-9) });
+      const r = await nuvem('/ilustracao/ideias', { texto, anteriores: rasc.mostradas.slice(-9), pessoas: await fotosDasPessoas() });
       rasc.ideias = r.ideias;
       r.ideias.forEach((i) => rasc.mostradas.push(i.cena));
       desenharIdeias(r.ideias);
@@ -1797,6 +1797,14 @@ function abrirIlustracao(k) {
       const p = h('<p class="il-erro" role="alert"></p>'); p.textContent = erroBonito(err); lista.appendChild(p);
       $e('.il-sub').textContent = '';
     } finally { ocupado = false; $e('[data-a="mais"]').disabled = false; }
+  };
+
+  // 2.105.0: rostos de verdade. As fotos de "Como a pessoa é" (o JV e quem a entrevista cita; só adultos, até 4)
+  // vão de exemplo para o desenho (só para a Cloudflare). Calculado uma vez por ilustração.
+  let pessoasDaIlustracao = null;
+  const fotosDasPessoas = async () => {
+    if (!pessoasDaIlustracao) pessoasDaIlustracao = await Promise.resolve(window.JJ_PC?.pessoasComFoto?.(texto) || []).catch(() => []);
+    return pessoasDaIlustracao;
   };
 
   // ----- desenho -----
@@ -1822,6 +1830,7 @@ function abrirIlustracao(k) {
     try {
       const corpo = pedido.cenaEn ? { cena: pedido.cena, cenaEn: pedido.cenaEn }
         : { texto, ajuste: pedido.ajuste || '', cenaAnterior: pedido.cenaAnterior || '' };
+      corpo.pessoas = await fotosDasPessoas();
       const r = await nuvem('/ilustracao-do-dia', corpo);
       mostrar({ ...r, ideia: pedido.cenaEn ? { cena: pedido.cena, cenaEn: pedido.cenaEn } : { cena: r.cena, cenaEn: r.cenaEn } });
       ajuste.value = '';

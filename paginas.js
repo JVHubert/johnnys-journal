@@ -257,6 +257,47 @@ async function sublinharPessoas(raiz) {
     no.replaceWith(frag)
   }
 }
+// ---------- rostos na ilustração do dia (2.105.0) ----------
+// As fotos que o JV marcou em "Como a pessoa é" (no PC) viram exemplo de rosto para o desenho. Vão: o JV
+// (a pessoa com o apelido "JV") e as pessoas citadas na entrevista, as mais citadas primeiro; até 4 no total, uma foto
+// cada, diminuída para 512 px. Crianças (menos de 18 anos pela data de nascimento) nunca vão.
+async function fotoEmBase64(src) {
+  const hash = S.hashDaImagem(src)
+  const url = hash && await S.imagemSrc(hash, 'mini', UI)
+  if (!url) return null
+  const img = new Image()
+  img.src = url
+  await img.decode()
+  const escala = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight))
+  const c = document.createElement('canvas')
+  c.width = Math.round(img.naturalWidth * escala); c.height = Math.round(img.naturalHeight * escala)
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1]
+}
+export async function pessoasComFoto(texto) {
+  const lista = ((await A.lerPessoas())?.obj?.lista || []).filter((p) => p.fotos?.length)
+  if (!lista.length) return []
+  const hoje = new Date()
+  const crianca = (p) => /^\d{4}-\d{2}-\d{2}$/.test(p.nascimento || '') && (hoje - new Date(p.nascimento + 'T12:00')) / 31557600000 < 18
+  const alvo = letraSemAcento(String(texto || ''))
+  const vezes = (p) => [p.nome, ...(p.apelidos || [])].filter((t) => String(t || '').trim().length >= 2).reduce((n, t) => {
+    const re = new RegExp('(^|[^\\p{L}\\p{N}])' + letraSemAcento(t.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[^\\p{L}\\p{N}])', 'gu')
+    return n + (alvo.match(re) || []).length
+  }, 0)
+  const eu = lista.find((p) => (p.apelidos || []).includes('JV'))
+  const citadas = lista.filter((p) => p !== eu && !crianca(p)).map((p) => ({ p, n: vezes(p) })).filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n).map((x) => x.p)
+  const escolhidas = [...(eu ? [{ p: eu, eu: true }] : []), ...citadas.map((p) => ({ p, eu: false }))].slice(0, 4)
+  const saida = []
+  for (const { p, eu: ehEu } of escolhidas) {
+    try {
+      const foto = await fotoEmBase64(p.fotos[0])
+      if (foto) saida.push({ nome: p.nome.split(' ')[0], eu: ehEu, foto })
+    } catch { /* foto que não chegou: segue sem ela */ }
+  }
+  return saida
+}
+
 const safeEditavel = (doc) => { try { return docEditavel(doc) } catch { return false } }
 
 // Imagens: a página aponta para /imagens/<hash>.<ext>; aqui vira um quadradinho que troca pela miniatura quando ela chega.
@@ -393,7 +434,7 @@ export function iniciar(ui) {
   UI = ui
   sobre = document.getElementById('pc-sobre')
   if (!sobre || !('indexedDB' in window)) return
-  window.JJ_PC = { abrir: abrirDesbloqueio, renderAjustes, renderPortal: () => {}, sincronizar: iniciarSinc, estado: () => ({ ...U }) }
+  window.JJ_PC = { abrir: abrirDesbloqueio, pessoasComFoto, renderAjustes, renderPortal: () => {}, sincronizar: iniciarSinc, estado: () => ({ ...U }) }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - U.visto > 20_000) agendarSinc(800) })
   // ao abrir o app: se já está desbloqueado, confere o que mudou (espera a ligação com a nuvem)
   carregar().then(() => emitir(true)).catch(() => {})
