@@ -28,7 +28,7 @@ const PONTE_FALSA = () => {
     ligarAvisos: (id, url, seg) => { window.__chamadas.push(['ligarAvisos', url, seg]); window.__avisos = true; setTimeout(() => window.__jjNativo(id, true, 'ok:3'), 20); },
     atualizarAvisos: () => window.__chamadas.push(['atualizarAvisos']),
     testarAviso: () => window.__chamadas.push(['testarAviso']),
-    salvar: (id, nome) => { window.__chamadas.push(['salvar', nome]); setTimeout(() => window.__jjNativo(id, true, nome), 20); },
+    salvar: (id, nome, tipo, b64) => { window.__chamadas.push(['salvar', nome]); window.__salvo = { nome, b64 }; setTimeout(() => window.__jjNativo(id, true, nome), 20); },
   };
 };
 
@@ -117,7 +117,45 @@ const PONTE_FALSA = () => {
   await b.evaluate(() => { history.pushState({ tela: 'ajustes' }, ''); irPara('ajustes'); });
   await b.evaluate(() => document.querySelector('#ini-ajustes') && document.querySelector('#ini-ajustes').click());
   await b.waitForSelector('#aj-trava .chave', { timeout: 10000 });
-  assert.strictEqual(await b.isVisible('#aj-mudanca-box'), false, 'no app novo não aparece "Preparar a mudança"');
+  // 2c. Celular para celular: o app novo também prepara a mudança (salva pela ponte) e outro celular a traz por Ajustes
+  assert.ok(await b.isVisible('#aj-mudanca-box'), 'no app novo aparece "Mudar de celular"');
+  assert.strictEqual((await b.textContent('#aj-mudanca-box .secao')).trim(), 'Mudar de celular');
+  await b.evaluate(() => document.getElementById('mud-preparar').scrollIntoView({ block: 'center' }));
+  await b.click('#mud-preparar');
+  await b.waitForSelector('.mud-codigo');
+  const codigo2 = (await b.textContent('.mud-codigo')).replace(/\D/g, '');
+  await print(b, '4-mudar-de-celular');
+  const salvo = await b.evaluate(() => window.__salvo);
+  assert.match(salvo.nome, /^journal-mudanca-\d{4}-\d{2}-\d{2}\.json$/);
+  const arq2 = path.join(path.dirname(arq), salvo.nome);
+  fs.writeFileSync(arq2, Buffer.from(salvo.b64, 'base64'));
+  assert.ok(!fs.readFileSync(arq2, 'utf8').includes('github_pat_TESTE'), 'o token não aparece aberto no arquivo do celular');
+  const outro = await nav.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
+  await bloquear(outro);
+  const c = await outro.newPage();
+  c.on('dialog', (d) => d.accept());
+  await c.addInitScript(PONTE_FALSA);
+  await c.goto(URL_APP + '?casca=7');
+  await c.waitForSelector('#mud-zero', { timeout: 10000 });
+  await c.click('#mud-zero');   // começou do zero sem querer: dá para trazer depois em Ajustes
+  await c.waitForFunction(() => !document.querySelector('.mud'));
+  await c.evaluate(() => document.querySelector('#ini-ajustes') && document.querySelector('#ini-ajustes').click());
+  await c.waitForSelector('#mud-trazer-aqui', { state: 'visible', timeout: 10000 });
+  await c.evaluate(() => document.getElementById('mud-trazer-aqui').scrollIntoView({ block: 'center' }));
+  await c.click('#mud-trazer-aqui');
+  await c.waitForSelector('.mud #mud-input', { state: 'attached' });
+  assert.strictEqual(await c.$('#mud-zero'), null, 'em Ajustes não tem "Começar do zero"');
+  await c.setInputFiles('#mud-input', arq2);
+  await c.fill('#mud-cod', codigo2);
+  await print(c, '5-trazer-de-outro-celular');
+  await Promise.all([c.waitForNavigation(), c.click('#mud-trazer')]);
+  await espera(800);
+  const noOutro = await c.evaluate(() => ({ token: localStorage.getItem('jj-github-token'), groq: localStorage.getItem('jj-groq-chave'), trava: localStorage.getItem('jj-trava'), teste: (localStorage.getItem('jj-teste-mudanca') || '').slice(0, 14) }));
+  assert.strictEqual(noOutro.token, 'github_pat_TESTE', 'o token vem do outro celular');
+  assert.strictEqual(noOutro.groq, 'gsk_TESTE');
+  assert.strictEqual(noOutro.teste, 'á é í ó ú ç — ');
+  await c.waitForFunction(() => window.__chamadas.some(([f]) => f === 'ligarAvisos'), null, { timeout: 8000 });
+  await outro.close();
   await b.click('#aj-trava .chave');
   await b.waitForFunction(() => !!localStorage.getItem('jj-trava'));
   assert.deepStrictEqual(JSON.parse(await b.evaluate(() => localStorage.getItem('jj-trava'))).nativo, true);

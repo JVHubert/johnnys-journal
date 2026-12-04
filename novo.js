@@ -2368,46 +2368,57 @@ window.JJ_MUDANCA = { montarMudanca, abrirMudanca };
 function renderAjMudanca() {
   const caixa = $('aj-mudanca-box'), box = $('aj-mudanca');
   if (!caixa || !box) return;
-  // Só no app antigo (Chrome): no app novo a mudança é a tela de boas-vindas.
-  caixa.hidden = !!NATIVO;
-  if (NATIVO) return;
+  // App antigo (Chrome): leva para o app novo. App novo: leva para outro celular (e traz de outro, se começou do zero).
+  caixa.hidden = false;
+  const titulo = caixa.querySelector('.secao');
+  if (titulo) titulo.textContent = NATIVO ? 'Mudar de celular' : 'Mudar para o app novo';
   box.innerHTML = '';
-  box.appendChild(h(`<div><p>O Journal vai virar um app de verdade. Antes de instalar o novo, prepare a mudança: ela leva tudo o que está neste celular.</p>
-    <button class="botao menta" id="mud-preparar">Preparar a mudança</button><div id="mud-pronta" hidden></div></div>`));
+  box.appendChild(h(NATIVO
+    ? `<div><p>Vai trocar de celular? Prepare a mudança aqui e mande o arquivo para o novo (Quick Share serve). Vai tudo: hábitos, entrevistas, tarefas, o backup e a chave do Groq. Não precisa criar token.</p>
+      <button class="botao menta" id="mud-preparar">Preparar a mudança</button><div id="mud-pronta" hidden></div>
+      <p class="meta">Já está no celular novo? <button class="link" id="mud-trazer-aqui">Trazer de outro celular</button></p></div>`
+    : `<div><p>O Journal vai virar um app de verdade. Antes de instalar o novo, prepare a mudança: ela leva tudo o que está neste celular.</p>
+      <button class="botao menta" id="mud-preparar">Preparar a mudança</button><div id="mud-pronta" hidden></div></div>`));
+  const aqui = box.querySelector('#mud-trazer-aqui');
+  if (aqui) aqui.onclick = () => abrirCheia(telaTrazer(false));
   box.querySelector('#mud-preparar').onclick = async (ev) => {
     const b = ev.currentTarget; b.disabled = true; b.textContent = 'Preparando…';
     try {
       const codigo = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
       const pacote = await montarMudanca(codigo);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(pacote)], { type: 'application/json' }));
-      a.download = `journal-mudanca-${hoje()}.json`;
-      a.click();
+      const nome = `journal-mudanca-${hoje()}.json`;
+      const blob = new Blob([JSON.stringify(pacote)], { type: 'application/json' });
+      if (NATIVO) {
+        const r = await nativo('salvar', nome, 'application/json', await paraBase64(blob));
+        if (!r.ok) throw new Error(r.msg || 'não salvou');
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+      }
       const pronta = box.querySelector('#mud-pronta');
       pronta.hidden = false;
       pronta.innerHTML = `<p class="mud-codigo" aria-label="Código da mudança">${codigo.slice(0, 3)} ${codigo.slice(3)}</p>
-        <p class="meta">Anote este código. O arquivo <b>${e(a.download)}</b> foi para Downloads. No app novo, escolha o arquivo e digite o código.</p>`;
+        <p class="meta">Anote este código. O arquivo <b>${e(nome)}</b> foi para Downloads. ${NATIVO ? 'Mande para o celular novo, instale o Journal lá, escolha o arquivo e digite o código. Depois, digite de novo a senha dos dados e ligue a digital.' : 'No app novo, escolha o arquivo e digite o código.'}</p>`;
       b.textContent = 'Preparar de novo';
     } catch (err) { avisar('Não consegui preparar (' + err.message + ').'); b.textContent = 'Preparar a mudança'; }
     b.disabled = false;
   };
 }
-// No app novo, sem dados ainda: a tela de boas-vindas traz a mudança.
-function boasVindasDoAppNovo() {
-  if (!NATIVO || DEMO || token() || lerLS('jj-mudanca', null)) return;
+// A tela que traz os dados: nas boas-vindas do app novo (comZero) e em Ajustes > Mudar de celular.
+function telaTrazer(comZero) {
   const el = h(`<div class="mud">
     <div class="mud-marca" aria-hidden="true">J</div>
-    <h1>O Journal agora é um app</h1>
-    <p class="meta">Traga o que estava no app antigo: hábitos, entrevistas, tarefas, o backup e a chave do Groq.</p>
+    <h1>${comZero ? 'O Journal agora é um app' : 'Trazer de outro celular'}</h1>
+    <p class="meta">Traga o que estava no outro celular (ou no app antigo): hábitos, entrevistas, tarefas, o backup e a chave do Groq.</p>
     <ol class="mud-passos">
       <li><b>Escolha o arquivo da mudança</b><span>Ele está em Downloads, com o nome journal-mudanca.</span>
         <button class="botao contorno" id="mud-arquivo">Escolher o arquivo</button><input type="file" id="mud-input" accept="application/json,.json" hidden><small id="mud-nome"></small></li>
-      <li><b>Digite o código de 6 números</b><span>O que apareceu no app antigo.</span>
+      <li><b>Digite o código de 6 números</b><span>O que apareceu quando você preparou a mudança.</span>
         <input class="campo mud-cod" id="mud-cod" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000 000"></li>
     </ol>
     <p class="mud-erro" role="alert"></p>
     <button class="botao menta grande" id="mud-trazer" disabled>Trazer meus dados</button>
-    <button class="link" id="mud-zero">Começar do zero</button>
+    ${comZero ? '<button class="link" id="mud-zero">Começar do zero</button>' : ''}
   </div>`);
   let arquivo = null;
   const cod = el.querySelector('#mud-cod'), trazer = el.querySelector('#mud-trazer'), erro = el.querySelector('.mud-erro');
@@ -2430,8 +2441,14 @@ function boasVindasDoAppNovo() {
       trazer.textContent = 'Trazer meus dados'; conferir();
     }
   };
-  el.querySelector('#mud-zero').onclick = () => { if (confirm('Começar sem os dados do app antigo? Dá para ligar o backup depois em Ajustes.')) { gravarLS('jj-mudanca', { quando: Date.now(), zero: true }); fecharCamada(); } };
-  abrirCheia(el);
+  const zero = el.querySelector('#mud-zero');
+  if (zero) zero.onclick = () => { if (confirm('Começar sem os dados do outro celular? Dá para trazer depois em Ajustes > Mudar de celular.')) { gravarLS('jj-mudanca', { quando: Date.now(), zero: true }); fecharCamada(); } };
+  return el;
+}
+// No app novo, sem dados ainda: a tela de boas-vindas traz a mudança.
+function boasVindasDoAppNovo() {
+  if (!NATIVO || DEMO || token() || lerLS('jj-mudanca', null)) return;
+  abrirCheia(telaTrazer(true));
 }
 setTimeout(boasVindasDoAppNovo, 300);
 // Avisos no app nativo (casca 4+): o celular agenda sozinho, com a lista que a nuvem entrega. Liga sozinho na primeira vez
