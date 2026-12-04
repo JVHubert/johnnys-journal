@@ -7,7 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP, ETAPA2, temp, subirServidores, prepararPc, nuvemJson, nuvemDoPc, logWr, NUVEM, SEGREDO, SENHA, PORTA_APP } from './etapa2-ajuda.mjs'
 
-const PW = process.env.PW_DE || path.resolve(APP, '../../../2026.10.03 Bloco de Notas/01 Projeto/bloco-de-notas-2/package.json')
+const PW = process.env.PW_DE || path.resolve(APP, '../../../2026.10.03 Journal no PC/01 Projeto/bloco-de-notas-2/package.json')
 const { chromium } = createRequire(PW)('playwright-core')
 const PRINTS = process.argv.includes('--prints')
 const PASTA_PRINTS = path.resolve(APP, '../prints-claude-design/etapa2-celular')
@@ -363,6 +363,7 @@ try {
   await page.route('**/dados/sincronizar', async (r) => { const resp = await r.fetch(); const j = await resp.json(); contagens.push(j.registros.length); await r.fulfill({ response: resp, json: j }) })
   await page.click('#aj-pc button'); await page.waitForSelector('#pc-senha'); await page.fill('#pc-senha', SENHA); await page.click('#pc-enviar')
   await page.waitForSelector('#pc-sobre', { state: 'hidden' }); await dorme(800); await esperarSinc(page, 1000)
+  ok(/Aberto: [\d.]+ páginas/.test(await page.textContent('#aj-pc')), 'depois da senha, o cartão de Ajustes já mostra Aberto (sem sair e voltar)')
   ok(contagens.reduce((a, b) => a + b, 0) < 50, `reabrir com a senha certa não baixa tudo de novo (${contagens.reduce((a, b) => a + b, 0)} registros)`)
   ok(A.erros.length === 0, 'nenhum erro de script em toda a sessão' + (A.erros.length ? ': ' + A.erros.slice(0, 2).join(' | ') : ''))
   await A.ctx.close()

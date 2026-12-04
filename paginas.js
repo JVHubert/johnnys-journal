@@ -182,6 +182,8 @@ function vistaAbrir() {
       senha.value = ''
       await voltar() // fecha a tela da senha
       await carregar(); emitir(true)
+      renderAjustes() // o cartão de Ajustes ficava com "Trancado" até sair e voltar
+      avisarGlobal('Dados do PC abertos neste celular.')
       iniciarSinc()
     } catch (err) { erro.textContent = 'Não consegui abrir: ' + (err.message || err) } finally { enviar.disabled = false; enviar.textContent = 'Abrir os dados' }
   }
