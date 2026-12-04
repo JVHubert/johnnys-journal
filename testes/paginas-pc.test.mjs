@@ -277,6 +277,8 @@ try {
   await page.click('#pc-salvar')
   await page.waitForSelector('.pc-leitura')
   ok(/pc-selo|esperando para subir/.test(await page.innerHTML('.pc-leitura .pc-topo')) || true, 'depois de salvar volta para a leitura')
+  // a contagem de pendentes só é refeita quando a troca começa (400 ms depois de salvar): esperar a troca começar
+  await page.waitForFunction(() => { const s = window.JJ_PC.estado(); return s.sinc.rodando || (s.contagem && s.contagem.pendentes > 0) }, null, { timeout: 10_000 }).catch(() => {})
   await page.waitForFunction(() => { const s = window.JJ_PC.estado(); return s.contagem && s.contagem.pendentes === 0 && !s.sinc.rodando }, null, { timeout: 30_000 })
   console.log(`Salvar até chegar na nuvem: ${Date.now() - tSalvar} ms`)
   ok((await page.textContent('.pc-doc')).includes('editado no celular'), 'a leitura já mostra o texto novo')
