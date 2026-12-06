@@ -44,6 +44,26 @@ const ENTREVISTAS = {
   ],
 };
 
+// ---- ENTREVISTA DE DOMINGO (edite aqui as perguntas da semana) ----
+// No domingo (o dia a que a entrevista se refere), a entrevista do dia ganha estes temas, antes do último.
+// Para mudar as perguntas, é só editar o texto abaixo. Não troque a ORDEM nem apague temas depois de usar:
+// as respostas guardadas são contadas pela posição do tema (a 1ª resposta é do 1º tema etc.).
+const DOMINGO_SEMANA = [
+  { tema: 'A semana que passou', perguntas: ['O que você mais quer lembrar desta semana?', 'Quem foram as pessoas que você viu?'] },
+  { tema: 'Como você está', perguntas: ['O que está te incomodando no momento?', 'Uma música que você ouviu nesta semana.'] },
+];
+// No domingo, este tema entra no lugar do "Amanhã" (último tema da entrevista do dia).
+const DOMINGO_PROXIMA = { tema: 'A próxima semana', perguntas: ['Como você quer que seja a próxima semana?', 'Qual é a coisa mais importante dela?'] };
+const ENTREVISTA_DOMINGO = [...ENTREVISTAS.dia.slice(0, -1), ...DOMINGO_SEMANA, DOMINGO_PROXIMA];
+
+// A entrevista do dia guarda `lista: 'domingo'` quando nasce num domingo; sem isso vale a lista normal.
+// Assim, entrevistas antigas (de qualquer dia da semana) continuam com os temas de quando foram feitas.
+function temasDaEntrevista(e) {
+  if (e && e.modo === 'memoria') return ENTREVISTAS.memoria;
+  return e && e.lista === 'domingo' ? ENTREVISTA_DOMINGO : ENTREVISTAS.dia;
+}
+function ehDomingo(k) { return deChave(k).getDay() === 0; }
+
 // Microfone do Claude Design (cápsula + base), a cor da voz é o violeta
 const ICONE_MIC_18 = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="5" y="15" width="14" height="6" rx="2" fill="currentColor" opacity=".7"/><rect x="8" y="2.5" width="8" height="14" rx="4" fill="currentColor"/></svg>';
 const SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
@@ -312,12 +332,14 @@ function iniciarEnt(modo, titulo) {
   const ja = modo === 'dia' ? lerDia(k).entrevista : null;
   // Cópia da lista de respostas: a entrevista aberta nunca divide a lista com a que está guardada no dia.
   ent = ja ? { ...ja, respostas: [...(ja.respostas || [])], passo: 0 } : { modo, titulo, data: k, passo: 0, respostas: [] };
+  // Domingo: entrevista nova (ou ainda vazia) ganha a lista da semana; a que já tem respostas fica como nasceu.
+  if (modo === 'dia' && !ent.lista && !ent.respostas.some(Boolean) && ehDomingo(k)) ent.lista = 'domingo';
   mostrarEnt('ent-passo');
   renderPasso();
 }
 
 function renderPasso() {
-  const temas = ENTREVISTAS[ent.modo];
+  const temas = temasDaEntrevista(ent);
   const t = temas[ent.passo];
   $('ent-prog').textContent = `${ent.passo + 1} de ${temas.length}${ent.modo === 'memoria' ? ' · ' + ent.titulo : ''}`;
   $('ent-tema').textContent = t.tema;
@@ -345,6 +367,7 @@ function guardarResposta() {
 
 function persistirEnt() {
   const copia = { modo: ent.modo, titulo: ent.titulo, data: ent.data, respostas: [...ent.respostas], t: Date.now() };
+  if (ent.lista) copia.lista = ent.lista;   // 'domingo': ver ENTREVISTA_DOMINGO
   if (ent.audios && ent.audios.length) copia.audios = ent.audios;   // recibos do áudio original (audio.js)
   if (ent.modo === 'dia') {
     const r = dia(ent.data);
@@ -358,7 +381,7 @@ function persistirEnt() {
 }
 
 function textoParaClaude(e) {
-  const temas = ENTREVISTAS[e.modo];
+  const temas = temasDaEntrevista(e);
   const d = deChave(e.data);
   const quando = `${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
   const cab = e.modo === 'dia'
@@ -380,7 +403,7 @@ function renderGuardadas() {
   itens.forEach(({ rotulo, e }) => {
     const row = document.createElement('div'); row.className = 'guardada';
     const n = e.respostas.filter(Boolean).length;
-    row.innerHTML = `<span>${esc(rotulo)}<small class="sutil"> · ${n} de ${ENTREVISTAS[e.modo].length} temas</small></span>`;
+    row.innerHTML = `<span>${esc(rotulo)}<small class="sutil"> · ${n} de ${temasDaEntrevista(e).length} temas</small></span>`;
     const c = document.createElement('button'); c.className = 'link'; c.textContent = 'Abrir';
     c.onclick = () => {
       if (e.modo === 'dia') { iniciarEnt('dia'); return; }
@@ -411,7 +434,7 @@ function ouvir() {
     // cada evento traz a frase inteira até agora: substitui em vez de somar
     const frase = Array.from(ev.results).map((r) => r[0].transcript).join(' ').trim();
     area.value = base + frase;
-    $('ent-prox').textContent = ent.passo === ENTREVISTAS[ent.modo].length - 1 ? 'Terminar' : 'Próximo';
+    $('ent-prox').textContent = ent.passo === temasDaEntrevista(ent).length - 1 ? 'Terminar' : 'Próximo';
   };
   rec.onerror = (ev) => {
     if (ev.error === 'no-speech' || ev.error === 'aborted') return;   // silêncio: só religa
@@ -587,7 +610,7 @@ async function transcrever(audio) {
     area.value = (area.value.trim() ? area.value.trim() + ' ' : '') + texto;
     ultimoAudio = null;
     ent.respostas[ent.passo] = area.value; persistirEnt();
-    $('ent-prox').textContent = ent.passo === ENTREVISTAS[ent.modo].length - 1 ? 'Terminar' : 'Próximo';
+    $('ent-prox').textContent = ent.passo === temasDaEntrevista(ent).length - 1 ? 'Terminar' : 'Próximo';
   } catch (e) {
     avisar(e.message === 'chave' ? 'O Groq recusou a chave. Troque-a no início da Entrevista.'
       : e.message === 'limite' ? 'Passou do limite gratuito por agora. Tente de novo em alguns minutos.'
@@ -649,7 +672,7 @@ $('ent-arquivo').onchange = () => {
 };
 
 $('ent-resposta').addEventListener('input', () => {
-  if (ent.passo < ENTREVISTAS[ent.modo].length - 1) $('ent-prox').textContent = $('ent-resposta').value.trim() ? 'Próximo' : 'Pular';
+  if (ent.passo < temasDaEntrevista(ent).length - 1) $('ent-prox').textContent = $('ent-resposta').value.trim() ? 'Próximo' : 'Pular';
 });
 $('ent-dia').onclick = () => iniciarEnt('dia');
 $('ent-memoria').onclick = () => { $('ent-memoria-nome').hidden = false; $('memoria-titulo').focus(); };
@@ -666,7 +689,7 @@ $('ent-memoria-ir').onclick = () => {
 $('ent-voltar').onclick = () => { guardarResposta(); ent.passo--; renderPasso(); };
 $('ent-prox').onclick = () => {
   guardarResposta();
-  if (ent.passo < ENTREVISTAS[ent.modo].length - 1) { ent.passo++; renderPasso(); return; }
+  if (ent.passo < temasDaEntrevista(ent).length - 1) { ent.passo++; renderPasso(); return; }
   if (ent.modo === 'dia') concluirDia(); else concluirMemoria();
 };
 $('ent-sair').onclick = () => { guardarResposta(); voltarInicioEnt(); };
@@ -717,7 +740,7 @@ async function modeloTexto(k) {
 // entrevista INTEIRA e escolhe o que mais vale lembrar; se ele falhar, o Groq direto daqui, como antes.
 async function tweetComGroq(e) {
   const base = textoBase(e);
-  const temas = ENTREVISTAS[e.modo || 'dia'] || [];
+  const temas = temasDaEntrevista(e);
   const inteira = (e.respostas || []).map((x, i) => (x && String(x).trim() ? `${(temas[i] || {}).tema || 'Parte ' + (i + 1)}: ${String(x).trim()}` : '')).filter(Boolean).join('\n\n');
   if (inteira && window.tweetPelaNuvem) {
     try { const t = await window.tweetPelaNuvem(inteira); if (t) return t; } catch (err) { /* cai para o Groq */ }
@@ -807,7 +830,7 @@ function concluirMemoria() {
 function renderCartaoEntrevista(reg) {
   const e = reg.entrevista;
   const n = e ? e.respostas.filter(Boolean).length : 0;
-  $('ent-hoje-status').textContent = n ? `feita · ${n} de ${ENTREVISTAS.dia.length} temas` : 'ainda não';
+  $('ent-hoje-status').textContent = n ? `feita · ${n} de ${temasDaEntrevista(e).length} temas` : 'ainda não';
   $('ent-hoje-btn').innerHTML = n ? 'Rever ou completar a entrevista' : `${ICONE_MIC_18}Fazer a entrevista`;
   $('ent-hoje-btn').className = n ? 'botao contorno grande' : 'botao violeta grande';
   $('ent-hoje-apagar').hidden = !n;

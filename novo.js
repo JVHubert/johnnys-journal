@@ -1123,7 +1123,7 @@ function abrirItem(it) {
   if (it.tipo === 'nota') corpo = (it.texto || '').split('\n').filter((l) => l.trim()).map((l) => `<p>${e(l)}</p>`).join('');
   else if (it.memoria || it.dia) {
     const entr = it.memoria || lerDia(it.dia).entrevista;
-    const temas = ENTREVISTAS[(entr && entr.modo) || 'dia'];
+    const temas = temasDaEntrevista(entr);
     corpo = entr ? entr.respostas.map((r, i) => (r ? `<h3>${e(temas[i] ? temas[i].tema : 'Parte ' + (i + 1))}</h3><p>${e(r)}</p>` : '')).join('') : '';
     if (!corpo && it.dia) corpo = `<p>${e(lerDia(it.dia).tweet || '')}</p>`;
   }
@@ -1266,7 +1266,7 @@ function abrirItem(it) {
   let player = null;
   const alvoAudio = el.querySelector('.na-audio');
   if (alvoAudio) {
-    const temasA = ENTREVISTAS[(entrAudio && entrAudio.modo) || 'dia'] || [];
+    const temasA = temasDaEntrevista(entrAudio);
     player = window.JJAudio.montarPlayer(alvoAudio, audiosDoItem, {
       ui: { buscarLigacao },
       rotulo: (a, i) => (a.passo != null && temasA[a.passo] ? temasA[a.passo].tema : 'Gravação ' + (i + 1)),
@@ -1629,7 +1629,7 @@ window.fotosNaGravacao = {
 const rascunhosIlustra = {}; // a última sugestão de cada dia, para não gastar outro desenho ao voltar
 function entrevistaInteira(k) {
   const ent = lerDia(k).entrevista;
-  const temas = ENTREVISTAS[(ent && ent.modo) || 'dia'] || [];
+  const temas = temasDaEntrevista(ent);
   return ((ent && ent.respostas) || []).map((x, i) => (x && String(x).trim() ? `${(temas[i] || {}).tema || 'Parte ' + (i + 1)}: ${String(x).trim()}` : '')).filter(Boolean).join('\n\n');
 }
 const base64ParaBlob = async (b64) => (await fetch('data:image/png;base64,' + b64)).blob();
