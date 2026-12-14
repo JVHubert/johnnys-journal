@@ -105,6 +105,11 @@ try {
   await A.sincronizar(); await B.sincronizar()
   igual(B.dados().revisoes.t5.origem, 'planilha', 'a semente chega em B como origem "planilha"')
   igual(B.analise('2026-11-22').find((x) => x.l.id === 't5').c.origem, 'planilha', 'e vale como "planilha" (abaixo de regra e revisão do JV)')
+  const nSem2 = await A.importarSemente([{ idLanc: 't9', fora: true, nota: 'transferência minha' }, { idLanc: 't8' }])
+  igual(nSem2, 1, 'semente sem categoria: aceita "fora" e ignora item vazio')
+  await A.sincronizar(); await B.sincronizar()
+  igual(B.dados().revisoes.t9.fora, true, 'e a marca de transferência chega em B')
+  igual(B.analise('2026-11-22').find((x) => x.l.id === 't9').c.tipo, 'fora', 'e o lançamento sai da conta')
 
   // ---- guardado no aparelho: abre sem internet
   {

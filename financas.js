@@ -255,7 +255,7 @@ function abrirEdicao(id) {
   const x = analise().find((q) => q.l.id === id); if (!x) return
   const l = x.l, c = x.c
   const rev = F.api.dados().revisoes[l.id], regra = F.api.dados().regras[c.chave]
-  const origem = c.tipo !== 'gasto' ? '' : { revisao: 'Você escolheu', regra: `Regra: sempre ${c.categoria} para ${N.rotulo(l)}`, planilha: 'Veio da sua planilha', banco: 'Sugestão do banco', palpite: 'Palpite pelo nome' }[c.origem]
+  const origem = c.tipo !== 'gasto' ? '' : { revisao: 'Você escolheu', regra: `Regra: sempre ${c.categoria} para ${N.rotulo(l)}`, planilha: 'Veio da sua planilha', banco: 'Sugestão do banco', palpite: 'Palpite pelo nome', compra: 'Segue a compra de origem' }[c.origem]
   const eh = { categoria: c.categoria, balde: c.balde, manual: false, usar: !!regra && regra.categoria === c.categoria, nota: rev?.nota || '', ligar: x.ligadoA || null, fora: c.tipo === 'fora' }
   const ehPessoa = c.tipo === 'entrada' && c.subtipo === 'pessoa'
   const caixa = h(`<div class="fin-folha"><header><b class="fin-grande">${N.reais(c.valor)}</b><span>${e(N.rotulo(l))}</span><small>${e(dataCurta(l.data))} · ${e(l.conta?.banco || '')} · ${e(l.conta?.nome || '')}${c.tipo === 'fora' ? ' · não entra nas contas' : c.tipo === 'entrada' ? ' · entrou' : ''}</small></header><div class="fin-f-corpo"></div></div>`)

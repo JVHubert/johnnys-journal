@@ -263,4 +263,29 @@ const cartao = (o) => L({ conta: NU_CARTAO, valor: 10, ...o })
   igual(reais(-30), '−R$ 30,00', 'e valor negativo leva o sinal')
 }
 
+// ---------------------------------------------------------------- estorno e IOF seguem a compra de origem (caso Localiza, inventado)
+{
+  const C = (id, data, valor, descricao, o = {}) => cartao({ id, data, valor, descricao, ...o })
+  const itens = analisar([
+    C('loc', '2026-12-02', 134.02, 'Locadora Teste', { categoriaPluggy: 'Travel' }),
+    C('iofg', '2026-12-03', 4.69, 'IOF gerado por compra em moeda estrangeira', { categoriaPluggy: 'Taxes' }),
+    C('iofv', '2026-12-03', -4.69, 'IOF de volta de Locadora Teste'),
+    C('iofe', '2026-12-03', -4.69, 'Estorno de IOF de compra internacional', { tipoOp: 'ESTORNO' }),
+    C('est', '2026-12-03', -134.02, 'Estorno de compra', { tipoOp: 'ESTORNO', categoriaPluggy: 'Shopping' }),
+    C('aj', '2026-12-07', 4.69, 'Ajuste a débito', { tipoOp: 'ESTORNO' }),
+    C('caf', '2026-12-08', 12, 'Café Teste', { categoriaPluggy: 'Eating out' }),
+  ])
+  const por = Object.fromEntries(itens.map((x) => [x.l.id, x.c]))
+  const loc = por.loc
+  ok(['iofg', 'iofv', 'iofe', 'est', 'aj'].every((id) => por[id].categoria === loc.categoria && por[id].balde === loc.balde), 'estorno, IOF e ajuste ficam com a categoria e o balde da compra')
+  ok(['iofg', 'iofv', 'iofe', 'est', 'aj'].every((id) => !por[id].duvida && por[id].origem === 'compra'), 'e não viram pergunta')
+  const sem = resumoSemana(itens, '2026-11-29'), sem2 = resumoSemana(itens, '2026-12-06')
+  igual([sem.diaADia, sem2.diaADia], [0, 12], 'compra cancelada não mexe no Dia a dia: só o café conta')
+  igual(dinheiro2(itens.filter((x) => x.c.categoria === loc.categoria).reduce((a, x) => a + x.liquido, 0)), 0, 'a compra cancelada soma zero na categoria dela')
+  const rev = analisar([C('l2', '2026-12-02', 50, 'Loja X'), C('e2', '2026-12-03', -50, 'Estorno de compra')], { revisoes: { e2: { categoria: 'Outros', balde: 'Dia a dia' } } })
+  igual(rev[1].c.categoria, 'Outros', 'se o JV escolheu a categoria do estorno, ela vale')
+}
+
+function dinheiro2(v) { return Math.round(v * 100) / 100 }
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo certo.')

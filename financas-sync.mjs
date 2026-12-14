@@ -242,15 +242,21 @@ export function criarFinancas({ nuvem, chave, armazem, agora = () => Date.now() 
     await gravarItem(r.revisao.id, r.revisao.valor)
     if (r.regra) await gravarItem(r.regra.id, r.regra.valor)
   }
-  /** Semente da planilha: [{ idLanc, categoria, balde, nota }] -> revisões com origem 'planilha' (mudou 1: qualquer resposta do JV vale mais). Só onde ainda não há revisão. */
+  /** Semente da planilha: [{ idLanc, categoria?, balde?, nota?, ligacao?, naoReembolso?, fora? }] -> revisões com origem 'planilha' (mudou 1: qualquer resposta do JV vale mais). Só onde ainda não há revisão. */
   async function importarSemente(lista) {
     if (!S.carregado) await carregar()
     if (!S.privada) await puxarItens().catch(() => {})
     await refazerVisao()
     let n = 0
     for (const x of Array.isArray(lista) ? lista : []) {
-      if (!x || !x.idLanc || !x.categoria || visao.revisoes[x.idLanc]) continue
-      const valor = { categoria: x.categoria, origem: 'planilha', mudou: 1 }
+      // além da categoria, a semente pode ligar um reembolso (`ligacao`), dizer que não é reembolso ou marcar transferência (`fora`)
+      const temAlgo = x && (x.categoria || x.ligacao || x.naoReembolso || typeof x.fora === 'boolean')
+      if (!x || !x.idLanc || !temAlgo || visao.revisoes[x.idLanc]) continue
+      const valor = { origem: 'planilha', mudou: 1 }
+      if (x.categoria) valor.categoria = x.categoria
+      if (x.ligacao) valor.ligacao = String(x.ligacao)
+      if (x.naoReembolso) valor.naoReembolso = true
+      if (typeof x.fora === 'boolean') valor.fora = x.fora
       if (x.balde) valor.balde = x.balde
       if (x.nota) valor.nota = String(x.nota).slice(0, 200)
       const id = idRevisao(x.idLanc)

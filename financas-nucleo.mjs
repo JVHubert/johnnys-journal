@@ -224,6 +224,46 @@ export function sugerirLigacao(entrada, itens) {
 }
 
 /**
+ * Estorno e IOF no cartão seguem a compra de origem (categoria e balde), para uma compra cancelada sumir da conta
+ * em vez de virar crédito no Dia a dia (caso Localiza, 12/2026: compra, IOF, "IOF de volta", estorno da compra,
+ * estorno do IOF e "Ajuste a débito" que toma de volta o IOF devolvido: tudo soma zero).
+ *   - "Estorno de compra": a compra do mesmo cartão e mesmo valor, até 30 dias antes.
+ *   - "IOF de volta de X": a compra de X no mesmo cartão, até 10 dias antes.
+ *   - outros IOF e "Ajuste a débito": o "IOF de volta" de mesmo valor mais perto (7 dias), e dele a compra.
+ * O que o JV escolheu (origem 'revisao') nunca muda.
+ */
+const RE_IOF = /\biof\b/i, RE_ESTORNO_COMPRA = /estorno de compra/i, RE_AJUSTE = /ajuste a d[eé]bito/i, RE_VOLTA = /iof de volta de (.+)/i
+function seguirACompra(itens) {
+  const desc = (x) => String(x.l.descricao || '')
+  const noCartao = itens.filter((x) => x.c.tipo === 'gasto' && ehCartao(x.l))
+  const mesmoCartao = (a, b) => (a.l.conta?.id || '') === (b.l.conta?.id || '')
+  const diasEntre = (a, b) => (Date.parse(a) - Date.parse(b)) / 864e5
+  const compras = noCartao.filter((x) => x.c.valor > 0 && !RE_IOF.test(desc(x)) && !RE_ESTORNO_COMPRA.test(desc(x)) && !RE_AJUSTE.test(desc(x)))
+  const compraAntes = (x, janela, serve) => compras
+    .filter((c) => mesmoCartao(c, x) && diasEntre(x.l.data, c.l.data) >= 0 && diasEntre(x.l.data, c.l.data) <= janela && serve(c))
+    .sort((a, b) => b.l.data.localeCompare(a.l.data))[0] || null
+  const compraDe = (volta) => {
+    const nome = nomeNorm(desc(volta).match(RE_VOLTA)[1])
+    return nome ? compraAntes(volta, 10, (c) => { const n = nomeNorm(c.l.descricao); return !!n && (n.startsWith(nome) || nome.startsWith(n)) }) : null
+  }
+  const voltas = noCartao.filter((x) => RE_VOLTA.test(desc(x)))
+  for (const x of noCartao) {
+    if (x.c.origem === 'revisao') continue
+    const d = desc(x)
+    let origem = null
+    if (RE_ESTORNO_COMPRA.test(d)) origem = compraAntes(x, 30, (c) => Math.abs(c.c.valor - Math.abs(x.c.valor)) < 0.005)
+    else if (RE_VOLTA.test(d)) origem = compraDe(x)
+    else if (RE_IOF.test(d) || RE_AJUSTE.test(d)) {
+      const volta = voltas
+        .filter((v) => v !== x && mesmoCartao(v, x) && Math.abs(Math.abs(v.c.valor) - Math.abs(x.c.valor)) < 0.005 && Math.abs(diasEntre(x.l.data, v.l.data)) <= 7)
+        .sort((a, b) => Math.abs(diasEntre(x.l.data, a.l.data)) - Math.abs(diasEntre(x.l.data, b.l.data)))[0]
+      if (volta) origem = compraDe(volta)
+    }
+    if (origem && origem.c.categoria) x.c = { ...x.c, categoria: origem.c.categoria, balde: origem.c.balde, duvida: null, origem: 'compra', compraDeOrigem: origem.l.id }
+  }
+}
+
+/**
  * Classifica tudo e liga os reembolsos. Devolve [{ l, c, abate, liquido, ligadoA, sugestoes, filhos }]
  *   - `liquido` (gastos): valor - reembolsos ligados; conta no mês e na semana do GASTO
  *   - `ligadoA` (entrada 'pessoa'): id do gasto que ela cobre, ou null
@@ -231,6 +271,7 @@ export function sugerirLigacao(entrada, itens) {
  */
 export function analisar(lancs, { regras = {}, revisoes = {}, hoje = null } = {}) {
   const itens = lancs.map((l) => ({ l, c: classificar(l, { regras, revisoes, hoje }), abate: 0, liquido: 0, ligadoA: null, sugestoes: [], filhos: [] }))
+  seguirACompra(itens)
   const porId = new Map(itens.map((x) => [x.l.id, x]))
   for (const x of itens) if (x.c.tipo === 'gasto') x.liquido = x.c.valor
   for (const e of itens) {
