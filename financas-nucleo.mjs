@@ -16,6 +16,7 @@ export const CATEGORIAS = ['Alimentação', 'Compras', 'Assinaturas', 'Viagem', 
 export const BALDES = ['Fixos', 'Dia a dia', 'Porquinho']
 export const INICIO_REVISAO = '2026-11-01'
 export const VERBA_SEMANA = 500
+export const INICIO_PORQUINHO = '2026-11-15'
 export const LIMITE_GRANDE = 300
 export const SEM_LIGACAO = 'Reembolsos sem gasto ligado'
 export const idRevisao = (idLanc) => `fin:rev:${idLanc}`
@@ -181,6 +182,7 @@ export function classificar(l, { regras = {}, revisoes = {}, hoje = null } = {})
   // revisão só do balde (sem categoria)
   if (rev && !rev.categoria && rev.balde && rev.origem !== 'planilha') balde = rev.balde
   const c = { ...base, tipo: 'gasto', categoria, balde, valor: dinheiro(saiu), origem }
+  if (rev && rev.deReserva) c.deReserva = true // pago com a reserva: não pesa no saldo do Porquinho
 
   // 4. dúvidas: só a partir de 01/11/2026 e só se ninguém respondeu antes
   if (emRevisao && !rev && !regra && saiu > 0) {
@@ -314,6 +316,30 @@ export function resumoSemana(itens, domingo, { verba = VERBA_SEMANA } = {}) {
     porquinho: soma(gastos.filter((x) => x.c.balde === 'Porquinho'), (x) => x.liquido),
     itens: gastos.slice().sort((a, b) => b.l.data.localeCompare(a.l.data) || String(b.l.id).localeCompare(String(a.l.id))),
   }
+}
+
+/**
+ * Saldo do Porquinho (pedido do JV, 13/12/2026): começa em `inicio` (domingo de 15/11/2026). Cada semana FECHADA soma o
+ * que sobrou da verba do Dia a dia (ou desconta o que estourou); cada compra do Porquinho desconta. Fora da conta: Viagem
+ * (sai da caixinha de Viagens) e o que foi pago com a reserva (`deReserva`). A semana em andamento desconta as compras,
+ * mas a sobra dela só entra quando ela fecha (no domingo seguinte).
+ * Devolve { saldo, inicio, semanas: [{ domingo, sobra, compras, saldo, fechada, itens }] } (semanas da mais antiga à atual).
+ */
+export const contaNoPorquinho = (x) => x.c.tipo === 'gasto' && x.c.balde === 'Porquinho' && x.c.categoria !== 'Viagem' && !x.c.deReserva
+export function saldoPorquinho(itens, hoje, { verba = VERBA_SEMANA, inicio = INICIO_PORQUINHO } = {}) {
+  const atual = domingoDe(hoje), primeiro = domingoDe(inicio)
+  const semanas = []
+  let saldo = 0
+  for (let dom = primeiro; dom <= atual; dom = somarDias(dom, 7)) {
+    const r = resumoSemana(itens, dom, { verba })
+    const doPorquinho = r.itens.filter(contaNoPorquinho)
+    const compras = soma(doPorquinho, (x) => x.liquido)
+    const fechada = dom < atual
+    const sobra = fechada ? r.sobra : 0
+    saldo = dinheiro(saldo + sobra - compras)
+    semanas.push({ domingo: dom, sobra, compras, saldo, fechada, itens: doPorquinho })
+  }
+  return { saldo, inicio: primeiro, semanas }
 }
 
 /**

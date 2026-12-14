@@ -110,6 +110,11 @@ try {
   await A.sincronizar(); await B.sincronizar()
   igual(B.dados().revisoes.t9.fora, true, 'e a marca de transferência chega em B')
   igual(B.analise('2026-11-22').find((x) => x.l.id === 't9').c.tipo, 'fora', 'e o lançamento sai da conta')
+  const nSem3 = await A.importarSemente([{ idLanc: 't9', fora: true, nota: 'transferência minha', deReserva: true }, { regra: 'pix:pessoa regra teste', categoria: 'Saúde e terapia', balde: 'Fixos', nome: 'Pessoa Regra Teste' }, { idLanc: 't9', fora: true, nota: 'transferência minha', deReserva: true }])
+  igual(nSem3, 2, 'semente: atualiza a revisão que veio dela, cria a regra e não repete o que já está igual')
+  await A.sincronizar(); await B.sincronizar()
+  igual([B.dados().revisoes.t9.deReserva, B.dados().regras['pix:pessoa regra teste']?.balde], [true, 'Fixos'], 'a atualização e a regra chegam em B')
+  igual(await A.importarSemente([{ regra: 'pix:pessoa regra teste', categoria: 'Outros' }]), 0, 'regra que já existe não é trocada pela semente')
 
   // ---- guardado no aparelho: abre sem internet
   {

@@ -242,28 +242,50 @@ export function criarFinancas({ nuvem, chave, armazem, agora = () => Date.now() 
     await gravarItem(r.revisao.id, r.revisao.valor)
     if (r.regra) await gravarItem(r.regra.id, r.regra.valor)
   }
-  /** Semente da planilha: [{ idLanc, categoria?, balde?, nota?, ligacao?, naoReembolso?, fora? }] -> revisões com origem 'planilha' (mudou 1: qualquer resposta do JV vale mais). Só onde ainda não há revisão. */
+  /**
+   * Semente (arquivo do PC, fora do git): cada item vira uma revisão com origem 'planilha' (abaixo de qualquer resposta do JV).
+   *   - { idLanc, categoria?, balde?, nota?, ligacao?, naoReembolso?, fora?, deReserva? } -> revisão do lançamento;
+   *     se já houver revisão vinda da semente e o item mudou, ela é atualizada (resposta do JV nunca é tocada);
+   *   - { regra: '<chave>', categoria, balde?, nome? } -> regra "usar sempre", só se ainda não houver regra para a chave.
+   */
   async function importarSemente(lista) {
     if (!S.carregado) await carregar()
     if (!S.privada) await puxarItens().catch(() => {})
     await refazerVisao()
     let n = 0
-    for (const x of Array.isArray(lista) ? lista : []) {
-      // além da categoria, a semente pode ligar um reembolso (`ligacao`), dizer que não é reembolso ou marcar transferência (`fora`)
-      const temAlgo = x && (x.categoria || x.ligacao || x.naoReembolso || typeof x.fora === 'boolean')
-      if (!x || !x.idLanc || !temAlgo || visao.revisoes[x.idLanc]) continue
-      const valor = { origem: 'planilha', mudou: 1 }
-      if (x.categoria) valor.categoria = x.categoria
-      if (x.ligacao) valor.ligacao = String(x.ligacao)
-      if (x.naoReembolso) valor.naoReembolso = true
-      if (typeof x.fora === 'boolean') valor.fora = x.fora
-      if (x.balde) valor.balde = x.balde
-      if (x.nota) valor.nota = String(x.nota).slice(0, 200)
-      const id = idRevisao(x.idLanc)
-      const it = { id, mudou: 1, apagado: false, blob: await cifrar(chave, id, valor) }
+    const gravarSemente = async (id, valor) => {
+      const it = { id, mudou: valor.mudou, apagado: false, blob: await cifrar(chave, id, valor) }
       S.itens.set(id, it); S.pendentes.set(id, it)
       await armazem.gravarVarios({ ['i:' + id]: it, ['p:' + id]: it })
       n++
+    }
+    const semMudou = (v) => JSON.stringify(Object.keys(v || {}).filter((k) => k !== 'mudou').sort().map((k) => [k, v[k]]))
+    for (const x of Array.isArray(lista) ? lista : []) {
+      if (!x) continue
+      if (x.regra) {
+        if (!x.categoria || visao.regras[x.regra]) continue
+        const valor = { categoria: x.categoria, mudou: 1 }
+        if (x.balde) valor.balde = x.balde
+        if (x.nome) valor.nome = String(x.nome).slice(0, 80)
+        await gravarSemente(idRegra(x.regra), valor)
+        visao.regras[x.regra] = valor
+        continue
+      }
+      const temAlgo = x.categoria || x.ligacao || x.naoReembolso || x.deReserva || typeof x.fora === 'boolean'
+      if (!x.idLanc || !temAlgo) continue
+      const valor = { origem: 'planilha' }
+      if (x.categoria) valor.categoria = x.categoria
+      if (x.balde) valor.balde = x.balde
+      if (x.ligacao) valor.ligacao = String(x.ligacao)
+      if (x.naoReembolso) valor.naoReembolso = true
+      if (x.deReserva) valor.deReserva = true
+      if (typeof x.fora === 'boolean') valor.fora = x.fora
+      if (x.nota) valor.nota = String(x.nota).slice(0, 200)
+      const atual = visao.revisoes[x.idLanc]
+      if (atual && (atual.origem !== 'planilha' || semMudou(atual) === semMudou(valor))) continue
+      valor.mudou = atual ? (Number(atual.mudou) || 1) + 1 : 1
+      await gravarSemente(idRevisao(x.idLanc), valor)
+      visao.revisoes[x.idLanc] = valor // o mesmo item repetido na lista não grava de novo
     }
     if (n) await refazerVisao()
     return n

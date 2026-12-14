@@ -286,6 +286,28 @@ const cartao = (o) => L({ conta: NU_CARTAO, valor: 10, ...o })
   igual(rev[1].c.categoria, 'Outros', 'se o JV escolheu a categoria do estorno, ela vale')
 }
 
+// ---------------------------------------------------------------- saldo do Porquinho (inventado)
+{
+  const { saldoPorquinho } = await import('../financas-nucleo.mjs')
+  const C = (id, data, valor, descricao, o = {}) => cartao({ id, data, valor, descricao, ...o })
+  const base = [
+    C('bike', '2026-11-19', 900, 'Loja de Bicicleta Teste', { categoriaPluggy: 'Shopping' }),
+    C('pao1', '2026-11-20', 100, 'Padaria Teste', { categoriaPluggy: 'Eating out' }),
+    C('voo', '2026-11-21', 700, 'Companhia Aerea Teste', { categoriaPluggy: 'Airport and airlines' }),
+    C('pao2', '2026-11-24', 600, 'Padaria Teste', { categoriaPluggy: 'Eating out' }),
+    C('cel', '2026-11-25', 2000, 'Loja de Celular Teste', { categoriaPluggy: 'Shopping' }),
+    C('pao3', '2026-12-08', 50, 'Padaria Teste', { categoriaPluggy: 'Eating out' }),
+  ]
+  const revisoes = { bike: { categoria: 'Compras', balde: 'Porquinho', origem: 'jv' }, cel: { categoria: 'Compras', balde: 'Porquinho', deReserva: true, origem: 'planilha' } }
+  const itens = analisar(base, { revisoes })
+  const ps = saldoPorquinho(itens, '2026-12-09', { verba: 500, inicio: '2026-11-15' })
+  igual(ps.semanas.map((w) => w.domingo), ['2026-11-15', '2026-11-22', '2026-11-29', '2026-12-06'], 'Porquinho: uma linha por semana desde o início')
+  igual(ps.semanas.map((w) => w.saldo), [-500, -600, -100, -100], 'bike desconta, sobras quitam, estouro desconta, semana atual só soma no domingo')
+  igual(ps.semanas[1].compras, 0, 'compra paga com a reserva não pesa no Porquinho')
+  ok(!itens.find((x) => x.l.id === 'voo').c.balde || saldoPorquinho(itens, '2026-11-21', { inicio: '2026-11-15' }).semanas[0].compras === 900, 'viagem não pesa no Porquinho (sai da caixinha de Viagens)')
+  igual(saldoPorquinho(itens, '2026-11-10', { inicio: '2026-11-15' }).semanas.length, 0, 'antes do início não há saldo')
+}
+
 function dinheiro2(v) { return Math.round(v * 100) / 100 }
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo certo.')

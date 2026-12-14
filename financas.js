@@ -107,6 +107,33 @@ function linhaLancamento(x) {
     <span class="fin-lin-t"><b>${d}${e(N.rotulo(x.l))}</b><small>${e(diaLongo(x.l.data))} · ${e(curtoCat(x.c.categoria))}${parc}${x.c.balde !== 'Dia a dia' ? ' · ' + e(x.c.balde) : ''}</small></span>
     <span class="fin-val">${N.reais(x.liquido)}${abatido}</span></button>`
 }
+// Os gastos da semana agrupados por balde, cada um com a sua cor (pedido do JV, 13/12): só o Dia a dia conta na verba.
+const CLASSE_BALDE = { 'Dia a dia': 'b-dia', Fixos: 'b-fix', Porquinho: 'b-porq' }
+const NOTA_BALDE = { 'Dia a dia': 'conta na verba da semana', Fixos: 'mensalidades, fora da verba', Porquinho: 'compras grandes, saem do Porquinho' }
+function gruposDaSemana(lista) {
+  return ['Dia a dia', 'Fixos', 'Porquinho'].map((b) => {
+    const doBalde = lista.filter((x) => x.c.balde === b)
+    if (!doBalde.length) return ''
+    const total = doBalde.reduce((a, x) => a + x.liquido, 0)
+    const linhas = doBalde.map((x) => {
+      const extra = b !== 'Porquinho' ? '' : x.c.categoria === 'Viagem' ? '<small class="fin-tag">sai da caixinha de Viagens</small>' : x.c.deReserva ? '<small class="fin-tag">pago com a reserva</small>' : ''
+      return linhaLancamento(x).replace('class="fin-lin"', `class="fin-lin ${CLASSE_BALDE[b]}"`).replace('</small></span>\n    <span class="fin-val">', `</small>${extra}</span>\n    <span class="fin-val">`)
+    }).join('')
+    return `<div class="fin-grupo ${CLASSE_BALDE[b]}"><h4><i aria-hidden="true"></i><b>${b}</b><small>${NOTA_BALDE[b]}</small><span class="fin-val">${N.reais(total)}</span></h4>${linhas}</div>`
+  }).join('')
+}
+// O saldo do Porquinho: a sobra de cada semana quita as compras grandes; o que passa disso é dinheiro livre.
+function cartaoPorquinho(itens, dom, eAtual) {
+  const ps = N.saldoPorquinho(itens, hoje(), { verba: ajustes().verba })
+  const sem = ps.semanas.find((w) => w.domingo === dom)
+  if (!sem) return ''
+  const v = sem.saldo, neg = v < 0
+  const frase = neg ? `Faltam ${reaisInt(-v)} de sobras para quitar as compras grandes` : v > 0 ? 'Livre para gastar como quiser' : 'Tudo quitado, nada sobrando'
+  const quando = eAtual ? 'A sobra desta semana entra no domingo.' : `Saldo no fim da semana de ${nomeDaSemana(dom)}.`
+  const hist = ps.semanas.filter((w) => w.domingo <= dom).slice(-6).reverse().map((w) => `<li><span>${nomeDaSemana(w.domingo)}</span><span>${w.fechada ? (w.sobra >= 0 ? '+' : '−') + reaisInt(Math.abs(w.sobra)).replace('R$ ', 'R$ ') + ' da semana' : 'em andamento'}${w.compras ? ` · −${reaisInt(w.compras).replace('R$ ', 'R$ ')} em compras` : ''}</span><b class="${w.saldo < 0 ? 'neg' : ''}">${reaisInt(w.saldo)}</b></li>`).join('')
+  return `<details class="fin-porq${neg ? ' neg' : ''}"><summary><span class="fin-porq-t"><small>Porquinho</small><b class="fin-grande">${neg ? '−' : ''}${reaisInt(Math.abs(v))}</b><small>${frase}</small></span><small class="fin-porq-q">${quando} Toque para ver semana a semana.</small></summary>
+    <ul class="fin-porq-hist">${hist}</ul><p class="fin-fonte">Começou em ${dataCurta(ps.inicio)}. Viagens saem da caixinha de Viagens e não entram aqui.</p></details>`
+}
 function htmlSemana() {
   const dom = F.V.domingo, itens = analise()
   const s = N.resumoSemana(itens, dom, { verba: ajustes().verba })
@@ -119,7 +146,8 @@ function htmlSemana() {
     const futuro = d.data > hj, ehHoje = d.data === hj
     return `<div class="fin-dia${futuro ? ' futuro' : ''}${ehHoje ? ' hoje' : ''}"><span class="fin-barra"><i style="--h:${(d.valor / maxDia).toFixed(3)}"></i></span><b>${d.valor > 0 ? reaisInt(d.valor).replace('R$ ', '') : '·'}</b><small>${DIA3[N.diaDaSemana(d.data)]}</small></div>`
   }).join('')
-  const linhas = s.itens.length ? s.itens.map(linhaLancamento).join('') : '<p class="vazio">Nenhum gasto nessa semana ainda.</p>'
+  const linhas = s.itens.length ? gruposDaSemana(s.itens) : '<p class="vazio">Nenhum gasto nessa semana ainda.</p>'
+  const porq = cartaoPorquinho(itens, dom, eAtual)
   return `<section class="fin-semana">
     <div class="fin-sem-nav"><button type="button" class="icone-b" data-a="sem" data-d="-7" aria-label="Semana anterior"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>
       <div><b>${nomeDaSemana(dom)}</b><small>${eAtual ? 'esta semana · domingo a sábado' : 'domingo a sábado'}</small></div>
@@ -128,9 +156,9 @@ function htmlSemana() {
     <div class="fin-anel" role="img" aria-label="${e(titulo)}">${anelSvg(frac, { estourou: s.estourou, id: 's' })}
       <div class="fin-anel-texto"><small>${s.estourou ? 'acima da verba' : 'sobram'}</small><b class="fin-grande" data-ate="${s.sobra}">${reaisInt(s.sobra)}</b><small>de ${reaisInt(s.verba)} no dia a dia</small></div></div>
     <div class="fin-dias" aria-label="Gasto do dia a dia por dia">${dias}</div>
-    <p class="fin-baldes"><span>Fixos <b>${reaisInt(s.fixos)}</b></span><span>Porquinho <b>${reaisInt(s.porquinho)}</b></span></p>
+    ${porq}
     ${revisar ? `<button type="button" class="botao menta grande fin-revisar-btn" data-a="tela" data-t="revisar">${revisar} para revisar</button>` : ''}
-    <h3 class="fin-sub">Lançamento a lançamento</h3>
+    <h3 class="fin-sub">Tudo o que saiu na semana</h3>
     <div class="fin-lista">${linhas}</div>
   </section>`
 }
